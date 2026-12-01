@@ -40,10 +40,10 @@ const modules = [
   },
 
   {
-    id: "ktsessions",
-    label: "KT Sessions",
+    id: "ktmaterials",
+    label: "KT Materials",
     icon: "file",
-    path: "/manager-dashboard/kt-sessions",
+    path: "/manager-dashboard/kt-materials",
   },
 
   {
@@ -715,8 +715,9 @@ function LearningPathsModule() {
   const [learningPathName, setLearningPathName] = useState("");
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
-  const [showAssignModal, setShowAssignModal] = useState(false);
-
+  const [selectedPathIndex, setSelectedPathIndex] = useState(null);
+  const [editedPathName, setEditedPathName] = useState("");
+  const [isRenamingPath, setIsRenamingPath] = useState(false);
 
   const getPathTitle = (path) =>
     typeof path === "string" ? path : path?.title || "";
@@ -769,7 +770,13 @@ function LearningPathsModule() {
     if (!selectedInternId) return undefined;
 
     const closeOnEscape = (event) => {
-      if (event.key === "Escape") setSelectedInternId("");
+      if (event.key === "Escape") {
+        setSelectedInternId("");
+        setLearningPathName("");
+        setSelectedPathIndex(null);
+        setEditedPathName("");
+        setIsRenamingPath(false);
+      }
     };
 
     window.addEventListener("keydown", closeOnEscape);
@@ -783,6 +790,13 @@ function LearningPathsModule() {
     (path) =>
       getPathTitle(path).trim().toLocaleLowerCase() ===
       learningPathName.trim().toLocaleLowerCase()
+  );
+  const selectedPath = selectedIntern?.learningPaths?.[selectedPathIndex];
+  const editedPathAlreadyExists = selectedIntern?.learningPaths?.some(
+    (path, index) =>
+      index !== selectedPathIndex &&
+      getPathTitle(path).trim().toLocaleLowerCase() ===
+        editedPathName.trim().toLocaleLowerCase()
   );
 
   const handleAssignLearningPath = async(event) => {
@@ -824,7 +838,94 @@ setInterns((currentInterns) =>
 );
 
 setLearningPathName("");
-setSelectedInternId("");
+setSelectedPathIndex(null);
+setIsRenamingPath(false);
+  };
+
+  const handleRenameLearningPath = async() => {
+     console.log("Rename function called");
+
+    if (!isRenamingPath) {
+      if (selectedPathIndex === null || !selectedPath) return;
+      setEditedPathName(getPathTitle(selectedPath));
+      setIsRenamingPath(true);
+      return;
+    }
+
+    const title = editedPathName.trim();
+    if (
+      !selectedIntern ||
+      selectedPathIndex === null ||
+      !title ||
+      editedPathAlreadyExists
+    ) {
+      return;
+    }
+
+    await axios.put(
+  "http://localhost:5000/api/auth/rename-learning-path",
+  {
+    email: selectedIntern.email,
+    pathIndex: selectedPathIndex,
+    title,
+  }
+);
+
+    setInterns((currentInterns) =>
+      currentInterns.map((intern) => {
+        if (intern._id !== selectedInternId) return intern;
+
+        const learningPaths = [...(intern.learningPaths || [])];
+        const path = learningPaths[selectedPathIndex];
+        learningPaths[selectedPathIndex] =
+          typeof path === "string" ? title : { ...path, title };
+        return { ...intern, learningPaths };
+      })
+    );
+    setIsRenamingPath(false);
+  };
+
+  const handleDeleteLearningPath = async () => {
+      console.log("Delete function called");
+
+    if (!selectedIntern || selectedPathIndex === null) return;
+
+    await axios.delete(
+  "http://localhost:5000/api/auth/delete-learning-path",
+  {
+    data: {
+      email: selectedIntern.email,
+      pathIndex: selectedPathIndex,
+    },
+  }
+);
+
+console.log("DELETE API CALLED");
+    
+
+    setInterns((currentInterns) =>
+      currentInterns.map((intern) =>
+        intern._id === selectedInternId
+          ? {
+              ...intern,
+              learningPaths: (intern.learningPaths || []).filter(
+                (_, index) => index !== selectedPathIndex
+              ),
+            }
+          : intern
+      )
+    );
+    setSelectedPathIndex(null);
+    setEditedPathName("");
+    setIsRenamingPath(false);
+  };
+
+  const closeLearningPathsModal = () => {
+    setSelectedInternId("");
+    setLearningPathName("");
+    setSelectedPathIndex(null);
+    setEditedPathName("");
+    setIsRenamingPath(false);
   };
 
   return (
@@ -882,28 +983,9 @@ setSelectedInternId("");
                           {paths.length ? (
                             <div className="learning-paths-cell-list">
                               {paths.map((path, index) => (
-                               <div
-  key={`${intern._id}-path-${index}`}
-  style={{
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-  }}
->
-  <span>
-    {getPathTitle(path)}
-  </span>
-
-  <button
-    type="button"
-    className="text-action"
-    onClick={() => {
-      console.log("Edit", path);
-    }}
-  >
-    Edit
-  </button>
-</div>
+                                <span key={`${intern._id}-path-${index}`}>
+                                  {getPathTitle(path)}
+                                </span>
                               ))}
                             </div>
                           ) : (
@@ -945,10 +1027,12 @@ setSelectedInternId("");
                             className="learning-path-assign-button"
                             onClick={() => {
                               setLearningPathName("");
+                              setSelectedPathIndex(null);
+                              setIsRenamingPath(false);
                               setSelectedInternId(intern._id);
                             }}
                           >
-                            {paths.length ? "Assign another" : "Assign"}
+                            Manage Learning Paths
                           </button>
                         </td>
                       </tr>
@@ -969,7 +1053,7 @@ setSelectedInternId("");
         <div
           className="learning-path-modal-overlay"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setSelectedInternId("");
+            if (event.target === event.currentTarget) closeLearningPathsModal();
           }}
         >
           <section
@@ -980,29 +1064,102 @@ setSelectedInternId("");
           >
             <div className="learning-path-modal-header">
               <div>
-                <h2 id="learning-path-modal-title">Assign Learning Path</h2>
+                <h2 id="learning-path-modal-title">Manage Learning Paths</h2>
                 <p>
-                  Assign a learning path to{" "}
+                  Manage paths for{" "}
                   {selectedIntern.fullName || selectedIntern.name || "this intern"}.
                 </p>
               </div>
               <button
                 type="button"
                 className="learning-path-modal-close"
-                onClick={() => setSelectedInternId("")}
+                onClick={closeLearningPathsModal}
               >
-                Close
+                Done
               </button>
             </div>
 
-            <form onSubmit={handleAssignLearningPath}>
-              <label htmlFor="learning-path-assignment-name">
-                Learning path name
-              </label>
+            <div className="learning-path-modal-section">
+              <h3>Current learning paths</h3>
+              {selectedIntern.learningPaths?.length ? (
+                <div className="learning-path-modal-chips">
+                  {selectedIntern.learningPaths.map((path, index) => (
+                    <button
+                      type="button"
+                      className={`learning-path-modal-chip${
+                        selectedPathIndex === index
+                          ? " learning-path-modal-chip-selected"
+                          : ""
+                      }`}
+                      aria-pressed={selectedPathIndex === index}
+                      key={`${selectedIntern._id}-manage-path-${index}`}
+                      onClick={() => {
+                        setSelectedPathIndex(index);
+                        setEditedPathName("");
+                        setIsRenamingPath(false);
+                      }}
+                    >
+                      {getPathTitle(path)}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="learning-path-modal-empty">
+                  No learning paths assigned.
+                </p>
+              )}
+              <div className="learning-path-modal-actions learning-path-manage-actions">
+              <button
+             type="button"
+           className="learning-path-modal-cancel"
+            disabled={selectedPathIndex === null}
+             onClick={handleRenameLearningPath}
+            >
+  {isRenamingPath ? "Save Rename" : "Edit"}
+</button>
+              <button
+  type="button"
+  className="learning-path-modal-delete"
+  disabled={selectedPathIndex === null}
+  onClick={handleDeleteLearningPath}
+>
+  Delete
+</button>
+              </div>
+            </div>
+
+            {selectedPathIndex !== null && selectedPath && (
+              <section className="learning-path-modal-section">
+                {isRenamingPath && (
+                  <>
+                    <label htmlFor="learning-path-rename">Path Name</label>
+                    <input
+                      id="learning-path-rename"
+                      type="text"
+                      autoFocus
+                      value={editedPathName}
+                      onChange={(event) => setEditedPathName(event.target.value)}
+                    />
+                    {editedPathAlreadyExists && (
+                      <p className="learning-path-assignment-note">
+                        A learning path with this name is already assigned.
+                      </p>
+                    )}
+                  </>
+                )}
+                
+              </section>
+            )}
+
+            <form
+              className="learning-path-modal-section"
+              onSubmit={handleAssignLearningPath}
+            >
+              <h3>Add New Learning Path</h3>
+              <label htmlFor="learning-path-assignment-name">Path Name</label>
               <input
                 id="learning-path-assignment-name"
                 type="text"
-                autoFocus
                 required
                 value={learningPathName}
                 onChange={(event) => setLearningPathName(event.target.value)}
@@ -1015,23 +1172,16 @@ setSelectedInternId("");
               )}
               <div className="learning-path-modal-actions">
                 <button
-                  type="button"
-                  className="learning-path-modal-cancel"
-                  onClick={() => setSelectedInternId("")}
-                >
-                  Cancel
-                </button>
-
-                <button
                   type="submit"
                   className="learning-path-modal-submit"
                   disabled={!learningPathName.trim() || selectedPathAlreadyAssigned}
                 >
-                  Assign
+                  Add Path
                 </button>
-
               </div>
             </form>
+
+            
           </section>
         </div>
       )}
@@ -1039,20 +1189,422 @@ setSelectedInternId("");
   );
 }
 
-function KTSessionsModule() {
+function KTMaterialsModule() {
+  const [interns, setInterns] = useState([]);
+  const [materials, setMaterials] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [editingMaterial, setEditingMaterial] = useState(null);
+  const [viewingMaterial, setViewingMaterial] = useState(null);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [topic, setTopic] = useState("");
+  const [assignedInternEmails, setAssignedInternEmails] = useState([]);
+  const [newFiles, setNewFiles] = useState([]);
+  const [keptFiles, setKeptFiles] = useState([]);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [managerEmail, setManagerEmail] = useState("");
+  const [materialToDelete, setMaterialToDelete] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  
+
+  const loadData = async () => {
+    const storedManager = JSON.parse(
+      localStorage.getItem("onboardx-user") || "null"
+    );
+    if (!storedManager?.email) {
+      setErrorMessage("Unable to identify the logged-in manager.");
+      setLoading(false);
+      return;
+    }
+
+    setManagerEmail(storedManager.email);
+    try {
+      const [internResponse, materialsResponse] = await Promise.all([
+        axios.get("http://localhost:5000/api/auth/interns"),
+        axios.get("http://localhost:5000/api/auth/kt-materials", {
+          params: { managerEmail: storedManager.email },
+        }),
+      ]);
+
+      if (!Array.isArray(internResponse.data) || !Array.isArray(materialsResponse.data)) {
+        throw new Error("The server returned an invalid KT materials response.");
+      }
+
+      setInterns(
+        internResponse.data.filter(
+          (intern) => intern.manager === storedManager.fullName
+        )
+      );
+      setMaterials(materialsResponse.data);
+      setErrorMessage("");
+    } catch (error) {
+      console.error("Could not load KT materials:", error);
+      setErrorMessage(
+        error.response?.data?.message ||
+          "Could not load KT materials. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const resetForm = () => {
+    setTitle("");
+    setDescription("");
+    setTopic("");
+    setAssignedInternEmails([]);
+    setNewFiles([]);
+    setKeptFiles([]);
+    setEditingMaterial(null);
+    setShowForm(false);
+    setErrorMessage("");
+  };
+
+  const openCreateForm = () => {
+    resetForm();
+    setShowForm(true);
+  };
+
+  const openEditForm = (material) => {
+    setEditingMaterial(material);
+    setTitle(material.title);
+    setDescription(material.description || "");
+    setTopic(material.topic);
+    setAssignedInternEmails(
+      (material.assignedInterns || []).map((intern) => intern.email)
+    );
+    setKeptFiles(material.files || []);
+    setNewFiles([]);
+    setErrorMessage("");
+    setShowForm(true);
+  };
+
+  const toggleAssignedIntern = (email) => {
+    setAssignedInternEmails((current) =>
+      current.includes(email)
+        ? current.filter((value) => value !== email)
+        : [...current, email]
+    );
+  };
+
+  const handleSave = async (event) => {
+    event.preventDefault();
+    if (!assignedInternEmails.length) {
+      setErrorMessage("Select at least one assigned intern.");
+      return;
+    }
+
+    setIsSaving(true);
+    setErrorMessage("");
+    try {
+      const formData = new FormData();
+      formData.append("managerEmail", managerEmail);
+      formData.append("title", title.trim());
+      formData.append("description", description.trim());
+      formData.append("topic", topic.trim());
+      formData.append(
+        "assignedInternEmails",
+        JSON.stringify(assignedInternEmails)
+      );
+      formData.append(
+        "keptStoredNames",
+        JSON.stringify(keptFiles.map((file) => file.storedName))
+      );
+      newFiles.forEach((file) => formData.append("files", file));
+
+      const response = editingMaterial
+        ? await axios.put(
+            `http://localhost:5000/api/auth/kt-materials/${editingMaterial._id}`,
+            formData
+          )
+        : await axios.post(
+            "http://localhost:5000/api/auth/kt-materials",
+            formData
+          );
+      const savedMaterial = response.data;
+      setMaterials((current) =>
+        editingMaterial
+          ? current.map((item) =>
+              item._id === savedMaterial._id ? savedMaterial : item
+            )
+          : [savedMaterial, ...current]
+      );
+      resetForm();
+    } catch (error) {
+      console.error("Could not save KT material:", error);
+      setErrorMessage(
+        error.response?.data?.message ||
+          "Could not save KT material. Please check the files and try again."
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDelete = async (material) => {
+    setIsDeleting(true);
+    setErrorMessage("");
+    try {
+      await axios.delete(
+        `http://localhost:5000/api/auth/kt-materials/${material._id}`,
+        { data: { managerEmail } }
+      );
+      setMaterials((current) =>
+        current.filter((item) => item._id !== material._id)
+      );
+      if (viewingMaterial?._id === material._id) setViewingMaterial(null);
+      setMaterialToDelete(null);
+      return true;
+    } catch (error) {
+      console.error("Could not delete KT material:", error);
+      setErrorMessage(
+        error.response?.data?.message ||
+          "Could not delete KT material. Please try again."
+      );
+      return false;
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const getFileUrl = (materialId, storedName) =>
+    `http://localhost:5000/api/auth/kt-materials/${encodeURIComponent(materialId)}/files/${encodeURIComponent(storedName)}`;
+
   return (
-    <section className="module-page">
-
+    <section className="module-page kt-materials-page">
       <div className="module-heading">
-        <h1>KT Sessions</h1>
+        <div>
+          <p className="workspace-eyebrow">KNOWLEDGE SHARING</p>
+          <h1>KT Materials</h1>
+          <p>Share reference materials from knowledge transfer discussions.</p>
+        </div>
+        <button
+          type="button"
+          className="kt-material-primary-button"
+          onClick={openCreateForm}
+        >
+          Upload KT Material
+        </button>
       </div>
 
-      <div className="workspace-panel">
-        <p>
-          Manage knowledge transfer sessions.
-        </p>
-      </div>
+      {errorMessage && !showForm && (
+        <p className="kt-material-page-error" role="alert">{errorMessage}</p>
+      )}
 
+      {loading ? (
+        <div className="workspace-panel kt-materials-message">Loading KT materials...</div>
+      ) : materials.length ? (
+        <div className="kt-material-grid">
+          {materials.map((material) => (
+            <article className="workspace-panel kt-material-card" key={material._id}>
+              <div className="kt-material-card-heading">
+                <span className="kt-material-topic">{material.topic}</span>
+                <time dateTime={material.createdAt}>
+                  {new Date(material.createdAt).toLocaleDateString()}
+                </time>
+              </div>
+              <h2>{material.title}</h2>
+              <p>{material.description || "No description provided."}</p>
+              <div className="kt-material-card-meta">
+                <span>{material.files?.length || 0} files</span>
+                <span>{material.assignedInterns?.length || 0} interns</span>
+              </div>
+              <div className="kt-material-card-actions">
+                <button type="button" onClick={() => setViewingMaterial(material)}>
+                  View
+                </button>
+                <button type="button" onClick={() => openEditForm(material)}>
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="kt-material-delete-action"
+                  onClick={() => setMaterialToDelete(material)}
+                >
+                  Delete
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <div className="workspace-panel kt-materials-message">
+          <h2>No KT materials yet</h2>
+          <p>Upload reference files and share them with your assigned interns.</p>
+        </div>
+      )}
+
+      {showForm && (
+        <div className="assign-asset-overlay" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !isSaving) resetForm();
+        }}>
+          <section className="assign-asset-modal kt-material-form-modal" role="dialog" aria-modal="true" aria-labelledby="kt-material-form-title">
+            <header className="assign-asset-header">
+              <h2 id="kt-material-form-title">
+                {editingMaterial ? "Edit KT Material" : "Upload KT Material"}
+              </h2>
+              <p>Share documents and reference files with your assigned interns.</p>
+            </header>
+            {errorMessage && <p className="kt-material-form-error" role="alert">{errorMessage}</p>}
+            <form onSubmit={handleSave}>
+              <div className="assign-asset-fields">
+                <label className="assign-asset-field">
+                  <span>Title</span>
+                  <input className="assign-asset-control" required value={title} onChange={(event) => setTitle(event.target.value)} />
+                </label>
+                <label className="assign-asset-field">
+                  <span>Description</span>
+                  <textarea className="assign-asset-control kt-material-description" value={description} onChange={(event) => setDescription(event.target.value)} />
+                </label>
+                <label className="assign-asset-field">
+                  <span>Technology / Topic</span>
+                  <input className="assign-asset-control" required value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="e.g. React" />
+                </label>
+                <fieldset className="kt-material-intern-picker">
+                  <legend>Assign to interns</legend>
+                  {interns.length ? interns.map((intern) => (
+                    <label key={intern._id}>
+                      <input
+                        type="checkbox"
+                        checked={assignedInternEmails.includes(intern.email)}
+                        onChange={() => toggleAssignedIntern(intern.email)}
+                      />
+                      <span>{intern.fullName} <small>{intern.designation || "Intern"}</small></span>
+                    </label>
+                  )) : <p>No interns are assigned to your account.</p>}
+                </fieldset>
+                {editingMaterial && keptFiles.length > 0 && (
+                  <fieldset className="kt-material-intern-picker">
+                    <legend>Uploaded files</legend>
+                    {keptFiles.map((file) => (
+                      <label key={file.storedName}>
+                        <input
+                          type="checkbox"
+                          checked
+                          onChange={() => setKeptFiles((current) => current.filter((item) => item.storedName !== file.storedName))}
+                        />
+                        <span>{file.originalName}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+                <label className="assign-asset-field">
+                  <span>{editingMaterial ? "Add more files" : "Files"}</span>
+                  <input
+                    className="assign-asset-control kt-material-file-input"
+                    type="file"
+                    multiple
+                    accept=".pdf,.ppt,.pptx,.doc,.docx"
+                    onChange={(event) => setNewFiles(Array.from(event.target.files || []))}
+                  />
+                  <small>PDF, PPT, PPTX, DOC, DOCX</small>
+                </label>
+              </div>
+              <div className="assign-asset-actions">
+                <button type="button" className="assign-asset-button assign-asset-button-secondary" onClick={resetForm} disabled={isSaving}>Cancel</button>
+                <button type="submit" className="assign-asset-button assign-asset-button-primary" disabled={isSaving || !interns.length}>
+                  {isSaving ? "Saving..." : "Save KT Material"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {viewingMaterial && (
+        <div className="assign-asset-overlay" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setViewingMaterial(null);
+        }}>
+          <section className="assign-asset-modal kt-material-view-modal" role="dialog" aria-modal="true" aria-labelledby="kt-material-view-title">
+            <header className="assign-asset-header">
+              <h2 id="kt-material-view-title">{viewingMaterial.title}</h2>
+              <p>{viewingMaterial.topic} · Created {new Date(viewingMaterial.createdAt).toLocaleDateString()}</p>
+            </header>
+            <p className="kt-material-view-description">{viewingMaterial.description || "No description provided."}</p>
+            <h3>Files</h3>
+            {viewingMaterial.files?.length ? (
+              <ul className="kt-material-file-list">
+                {viewingMaterial.files.map((file) => (
+                  <li key={file.storedName}>
+                    <a
+                      href={getFileUrl(viewingMaterial._id, file.storedName)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {file.originalName}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : <p>No files uploaded.</p>}
+            <h3>Assigned interns ({viewingMaterial.assignedInterns?.length || 0})</h3>
+            <ul className="kt-material-file-list">
+              {(viewingMaterial.assignedInterns || []).map((intern) => (
+                <li key={intern.email}>{intern.fullName} <span>{intern.email}</span></li>
+              ))}
+            </ul>
+            <div className="assign-asset-actions">
+              <button type="button" className="assign-asset-button assign-asset-button-secondary" onClick={() => setViewingMaterial(null)}>Close</button>
+              <button type="button" className="assign-asset-button assign-asset-button-primary" onClick={() => {
+                const material = viewingMaterial;
+                setViewingMaterial(null);
+                openEditForm(material);
+              }}>Edit</button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {materialToDelete && (
+        <div
+          className="assign-asset-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isDeleting) {
+              setMaterialToDelete(null);
+            }
+          }}
+        >
+          <section
+            className="assign-asset-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="kt-material-delete-title"
+          >
+            <header className="assign-asset-header">
+              <h2 id="kt-material-delete-title">Delete KT Material</h2>
+              <p>
+                Are you sure you want to delete
+                <strong> "{materialToDelete.title}"</strong>?
+              </p>
+            </header>
+            <p>This will permanently delete the KT Material and all uploaded files.</p>
+            <div className="assign-asset-actions">
+              <button
+                type="button"
+                className="assign-asset-button assign-asset-button-secondary"
+                onClick={() => setMaterialToDelete(null)}
+                disabled={isDeleting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="assign-asset-button kt-material-delete-action"
+                onClick={() => handleDelete(materialToDelete)}
+                disabled={isDeleting}
+              >
+                {isDeleting ? "Deleting..." : "Delete Material"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </section>
   );
 }
@@ -1125,8 +1677,8 @@ function ModulePage({
 if (section === "learning")
   return <LearningPathsModule />;
 
-if (section === "ktsessions")
-  return <KTSessionsModule />;
+if (section === "ktmaterials")
+  return <KTMaterialsModule />;
 
 if (section === "shadowtasks")
   return <ShadowTasksModule />;

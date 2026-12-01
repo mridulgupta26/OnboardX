@@ -793,6 +793,67 @@ const updateTask = async (req, res) => {
   }
 };
 
+const renameLearningPath = async (req, res) => {
+  try {
+    const { email, pathIndex, title } = req.body;
+
+    const user = await User.findOne({ email });
+
+    if (!user) {
+      return res.status(404).json({
+        message: "Intern not found",
+      });
+    }
+
+    user.learningPaths[pathIndex].title = title;
+
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Learning path renamed successfully",
+      user,
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      message: "Server Error",
+    });
+  }
+};
+
+const deleteLearningPath = async (req, res) => {
+  console.log("DELETE HIT");
+  try {
+    const { email, pathIndex } = req.body;
+
+    const user = await User.findOne({ email });
+
+    if (!user) {
+      return res.status(404).json({
+        message: "Intern not found",
+      });
+    }
+
+    user.learningPaths.splice(pathIndex, 1);
+
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Learning path deleted successfully",
+      user,
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      message: "Server Error",
+    });
+  }
+};
+
 const deleteTask = async (req, res) => {
   try {
     const { email, taskId } = req.params;
@@ -980,4 +1041,6 @@ returnAsset,
   updateAccessManagement,
   assignManager,
   assignLearningPath,
+  renameLearningPath,
+deleteLearningPath,
 };

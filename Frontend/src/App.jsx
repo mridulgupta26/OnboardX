@@ -198,6 +198,10 @@ const managerDashboardElement = (
 />
     <Route path="/settings" element={dashboardElement} />
     <Route path="/activity" element={dashboardElement} />
+    <Route
+      path="/employee-dashboard/kt-materials"
+      element={dashboardElement}
+    />
 
     <Route path="/hr-dashboard/interns" element={hrDashboardElement} />
     <Route path="/hr-dashboard/documents" element={hrDashboardElement} />
@@ -258,6 +262,11 @@ const managerDashboardElement = (
 
 <Route
   path="/manager-dashboard/kt-sessions"
+  element={<Navigate to="/manager-dashboard/kt-materials" replace />}
+/>
+
+<Route
+  path="/manager-dashboard/kt-materials"
   element={managerDashboardElement}
 />
 

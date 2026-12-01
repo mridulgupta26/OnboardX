@@ -1,8 +1,28 @@
 const express = require("express");
 const router = express.Router();
 const upload = require("../config/multer");
+const ktMaterialUpload = require("../config/ktMaterialUpload");
 const authMiddleware = require("../middleware/authMiddleware");
 const Asset = require("../models/Asset");
+const {
+  listKMaterials,
+  listInternKTMaterials,
+  getKTMaterialFile,
+  createKTMaterial,
+  updateKTMaterial,
+  deleteKTMaterial,
+} = require("../controllers/ktMaterialsController");
+const ktMaterialFilesUpload = ktMaterialUpload.array("files");
+
+const handleKTMaterialFilesUpload = (req, res, next) => {
+  ktMaterialFilesUpload(req, res, (error) => {
+    if (error) {
+      return res.status(400).json({ message: error.message });
+    }
+
+    return next();
+  });
+};
 
 const {
   registerUser,
@@ -31,6 +51,8 @@ getAllAssets,
 updateAccessManagement,
 assignManager,
 assignLearningPath,
+renameLearningPath,
+deleteLearningPath,
 } = require("../controllers/authController");
 
 
@@ -119,5 +141,33 @@ router.put(
   "/assign-manager/:id",
   assignManager
 );
+
+router.put(
+  "/rename-learning-path",
+  renameLearningPath
+);
+
+router.delete(
+  "/delete-learning-path",
+  deleteLearningPath
+);
+
+router.get("/kt-materials", listKMaterials);
+router.get("/intern/kt-materials", listInternKTMaterials);
+router.get(
+  "/kt-materials/:id/files/:storedName",
+  getKTMaterialFile
+);
+router.post(
+  "/kt-materials",
+  handleKTMaterialFilesUpload,
+  createKTMaterial
+);
+router.put(
+  "/kt-materials/:id",
+  handleKTMaterialFilesUpload,
+  updateKTMaterial
+);
+router.delete("/kt-materials/:id", deleteKTMaterial);
 
 module.exports = router;

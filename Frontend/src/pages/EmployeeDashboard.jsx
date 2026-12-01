@@ -28,7 +28,12 @@ const modules = [
   icon: "file",
   path: "/employee-dashboard/it-assets",
 },
- 
+  {
+    id: "ktmaterials",
+    label: "KT Materials",
+    icon: "file",
+    path: "/employee-dashboard/kt-materials",
+  },
   { id: "settings", label: "Settings", icon: "settings", path: "/settings" },
 
 
@@ -337,7 +342,7 @@ const progress = Math.round(
           <div className="panel-heading">
             <div>
               <p className="panel-eyebrow">JOURNEY TIMELINE</p>
-              <h2>My Journey</h2>
+              <h2>Learning Path</h2>
             </div>
             <span className="activity-live">
               <i /> LIVE
@@ -419,10 +424,119 @@ if (section === "growthtrack")
   if (section === "itassets")
   return <ITAssetsModule />;
 
+  if (section === "ktmaterials")
+    return <InternKTMaterialsModule user={user} />;
+
   if (section === "settings")
     return <SettingsModule theme={theme} setTheme={setTheme} />;
-  return <ActivityModule user={user} />;
+  return <ActivityModule user={user} setUser={setUser} />;
 
+}
+
+function InternKTMaterialsModule({ user }) {
+  const [materials, setMaterials] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadMaterials = async () => {
+      if (!user?.email) {
+        setErrorMessage("Unable to identify your intern account.");
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const response = await axios.get(
+          "http://localhost:5000/api/auth/intern/kt-materials",
+          { params: { email: user.email } }
+        );
+        if (!Array.isArray(response.data)) {
+          throw new Error("The server returned an invalid KT materials response.");
+        }
+        if (!cancelled) {
+          setMaterials(response.data);
+          setErrorMessage("");
+        }
+      } catch (error) {
+        console.error("Could not load assigned KT materials:", error);
+        if (!cancelled) {
+          setErrorMessage(
+            error.response?.data?.message ||
+              "Could not load KT materials. Please try again."
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    loadMaterials();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.email]);
+
+  const getFileUrl = (materialId, storedName) =>
+    `http://localhost:5000/api/auth/kt-materials/${encodeURIComponent(materialId)}/files/${encodeURIComponent(storedName)}`;
+
+  return (
+    <section className="module-page intern-kt-materials-page">
+      <div className="module-heading">
+        <div>
+          <p className="workspace-eyebrow">LEARNING RESOURCES</p>
+          <h1>KT Materials</h1>
+          <p>Documents and reference materials shared by your manager.</p>
+        </div>
+      </div>
+
+      {errorMessage && (
+        <p className="kt-material-page-error" role="alert">{errorMessage}</p>
+      )}
+
+      {loading ? (
+        <div className="workspace-panel kt-materials-message">
+          Loading KT materials...
+        </div>
+      ) : materials.length ? (
+        <div className="intern-kt-material-list">
+          {materials.map((material) => (
+            <article className="workspace-panel intern-kt-material-card" key={material._id}>
+              <div className="intern-kt-material-heading">
+                <div>
+                  <span className="kt-material-topic">{material.topic}</span>
+                  <h2>{material.title}</h2>
+                </div>
+                <time dateTime={material.createdAt}>
+                  {new Date(material.createdAt).toLocaleDateString()}
+                </time>
+              </div>
+              {material.description && <p>{material.description}</p>}
+              <div className="intern-kt-material-files">
+                {(material.files || []).map((file) => (
+                  <a
+                    key={file.storedName}
+                    href={getFileUrl(material._id, file.storedName)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {file.originalName}
+                  </a>
+                ))}
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : !errorMessage ? (
+        <div className="workspace-panel kt-materials-message">
+          <h2>No KT materials shared yet</h2>
+          <p>Materials assigned to you by your manager will appear here.</p>
+        </div>
+      ) : null}
+    </section>
+  );
 }
 
 function TasksModule({user , setUser}) {
@@ -1656,152 +1770,367 @@ function SettingsModule({ theme, setTheme }) {
   );
 }
 
-function ActivityModule({user}) {
+function ActivityModule({ user, setUser }) {
+  const [savingPathIndex, setSavingPathIndex] = useState(null);
+  const [learningPathError, setLearningPathError] = useState("");
+  const [selectedLearningPathIndex, setSelectedLearningPathIndex] = useState(null);
+  const learningPaths = Array.isArray(user?.learningPaths)
+    ? user.learningPaths
+    : [];
+  const selectedLearningPath =
+    selectedLearningPathIndex === null
+      ? null
+      : learningPaths[selectedLearningPathIndex];
+  const selectedPathTitle =
+    typeof selectedLearningPath === "string"
+      ? selectedLearningPath
+      : selectedLearningPath?.title || "";
+  const normalizedPathTitle = selectedPathTitle
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  const pathRecommendations = [
+    {
+      matches: ["react"],
+      skill: "React",
+      suggestions: [
+        "Build a reusable component and pass data through props.",
+        "Practice state, effects, and API data in a small feature.",
+      ],
+    },
+    {
+      matches: ["frontend", "front end", "front", "web development"],
+      skill: "Frontend",
+      suggestions: [
+        "Read about React components, props, and state.",
+        "Build a responsive page with HTML, CSS, and JavaScript.",
+      ],
+    },
+    {
+      matches: ["backend", "back end", "back", "server side"],
+      skill: "Backend",
+      suggestions: [
+        "Build a REST API with Node.js and Express.",
+        "Practice request validation, error handling, and database operations.",
+      ],
+    },
+    {
+      matches: ["javascript", "java script", "node js", "nodejs", "express"],
+      skill: "JavaScript / Node.js",
+      suggestions: [
+        "Build an API route with Express and input validation.",
+        "Practice promises, async/await, and error handling.",
+      ],
+    },
+    {
+      matches: ["python", "django", "flask"],
+      skill: "Python",
+      suggestions: [
+        "Build a small application using Python functions and data structures.",
+        "Create a REST endpoint with Django or Flask.",
+      ],
+    },
+    {
+      matches: ["mongo", "mongodb"],
+      skill: "MongoDB",
+      suggestions: [
+        "Practice CRUD operations and document modeling.",
+        "Write queries that filter, sort, and limit results.",
+      ],
+    },
+    {
+      matches: ["sql", "postgres", "mysql", "database"],
+      skill: "SQL / Databases",
+      suggestions: [
+        "Practice joins and aggregations using related tables.",
+        "Explore indexes and transactions with sample data.",
+      ],
+    },
+    {
+      matches: ["java"],
+      skill: "Java",
+      suggestions: [
+        "Model a simple domain using classes and interfaces.",
+        "Write unit tests for a method that handles edge cases.",
+      ],
+    },
+    {
+      matches: ["html", "css", "web design"],
+      skill: "HTML / CSS",
+      suggestions: [
+        "Build a responsive page section with semantic HTML.",
+        "Practice Flexbox and Grid across mobile and desktop widths.",
+      ],
+    },
+    {
+      matches: ["aws", "cloud", "azure"],
+      skill: "Cloud",
+      suggestions: [
+        "Deploy a small application and review its environment settings.",
+        "Practice cloud storage, access control, and monitoring basics.",
+      ],
+    },
+  ];
 
-  const documentCount = Object.values(
-  user?.documents || {}
-).filter(Boolean).length;
+  const matchingPathRecommendation = pathRecommendations.find(({ matches }) =>
+    matches.some((match) => normalizedPathTitle.includes(match))
+  );
+  const recommendations = matchingPathRecommendation
+    ? matchingPathRecommendation.suggestions.map((suggestion) => ({
+        skill: matchingPathRecommendation.skill,
+        suggestion,
+      }))
+    : selectedPathTitle
+      ? [
+          {
+            skill: selectedPathTitle,
+            suggestion: `Review the core concepts in ${selectedPathTitle} and build a small practical example.`,
+          },
+          {
+            skill: selectedPathTitle,
+            suggestion: `Practice one common workflow in ${selectedPathTitle}, then test your result.`,
+          },
+        ]
+      : [];
 
-const goalsCount =
-  user?.personalTasks?.length || 0;
+  useEffect(() => {
+    if (selectedLearningPathIndex === null) return undefined;
 
-const getCurrentStreak = () => {
-  const activityDates = user?.growthActivityDates || [];
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setSelectedLearningPathIndex(null);
+    };
 
-  if (!activityDates.length) return 0;
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [selectedLearningPathIndex]);
 
-  const sorted = [...activityDates].sort();
+  const updateLearningPathStatus = async (pathIndex, status) => {
+    if (!user?.email || savingPathIndex !== null) return;
 
-  let streak = 1;
+    const updatedLearningPaths = learningPaths.map((path, index) =>
+      index === pathIndex
+        ? typeof path === "string"
+          ? { title: path, status }
+          : { ...path, status }
+        : path
+    );
 
-  for (let i = sorted.length - 1; i > 0; i--) {
-    const current = new Date(sorted[i]);
-    const previous = new Date(sorted[i - 1]);
+    setSavingPathIndex(pathIndex);
+    setLearningPathError("");
 
-    const diff =
-      (current - previous) / (1000 * 60 * 60 * 24);
-
-    if (diff === 1) {
-      streak++;
-    } else {
-      break;
+    try {
+      const response = await axios.put(
+        `http://localhost:5000/api/auth/profile/${encodeURIComponent(user.email)}`,
+        { learningPaths: updatedLearningPaths }
+      );
+      setUser(response.data.user);
+      localStorage.setItem(
+        "onboardx-user",
+        JSON.stringify(response.data.user)
+      );
+    } catch (error) {
+      console.error("Could not update learning path status:", error);
+      setLearningPathError(
+        "Could not update the learning path status. Please try again."
+      );
+    } finally {
+      setSavingPathIndex(null);
     }
-  }
-
-  return streak;
-};
-
-const currentStreak = getCurrentStreak();
-
-const profileCompleted =
-  !!(
-    user?.phone &&
-    user?.country &&
-    user?.state &&
-    user?.city
-  );
-
-const documentsCompleted =
-  !!(
-    user?.documents?.aadhaar?.url &&
-    user?.documents?.pan?.url &&
-    user?.documents?.resume?.url &&
-    user?.documents?.degree?.url
-  );
-
-  const updates = [];
-
-if (profileCompleted) {
-  updates.push({
-    label: "Profile completed",
-    detail: "Your onboarding profile is ready",
-    time: "Completed",
-    color: "marker-green",
-  });
-}
-
-if (documentsCompleted) {
-  updates.push({
-    label: "Documents uploaded",
-    detail: "Required onboarding documents submitted",
-    time: "Done",
-    color: "marker-blue",
-  });
-}
-
-if (user?.securityCompleted) {
-  updates.push({
-    label: "Security guide completed",
-    detail: "Security basics reviewed successfully",
-    time: "Done",
-    color: "marker-green",
-  });
-}
-
-if (user?.personalTasks?.length > 0) {
-  updates.push({
-    label: "Growth Track started",
-    detail: "Learning goals and notes are being tracked",
-    time: "Active",
-    color: "marker-amber",
-  });
-}
-
-if (currentStreak > 0) {
-  updates.push({
-    label: "Growth streak active",
-    detail: `Current streak: ${currentStreak} day${currentStreak > 1 ? "s" : ""}`,
-    time: "🔥",
-    color: "marker-green",
-  });
-}
+  };
 
   return (
-    <section className="module-page">
+    <section className="module-page learning-path-module">
       <div className="module-heading">
         <div>
            <p className="workspace-eyebrow">
-             JOURNEY TIMELINE
+            INTERN LEARNING
                </p>
 
-            <h1>My Journey</h1>
-<p>Updates from your onboarding journey.</p>
-
-<div className="journey-badges">
- <span>
-  {profileCompleted
-    ? "✅ Profile Complete"
-    : "⏳ Profile Incomplete"}
-</span>
-
-  <span>
-    📄 {documentCount} Documents
-  </span>
-
-  <span>
-    🎯 {goalsCount} Goals
-  </span>
-
-  <span>
-  🔥 {currentStreak} Day Streak
-</span>
-</div>
-
+           <h1>Learning Path</h1>
+<p>Learning paths assigned to you by your manager.</p>
 </div>
 </div>
-      
-      <div className="activity-module-list">
-        {updates.map((item) => (
-          <div className="activity-module-row" key={item.label}>
-            <span className={`activity-marker ${item.color}`} />
-            <span>
-              <strong>{item.label}</strong>
-              <small>{item.detail}</small>
-            </span>
-            <time>{item.time}</time>
+
+      <section
+        className="workspace-panel learning-path-assigned-panel"
+        style={{ marginBottom: "12px" }}
+        aria-labelledby="assigned-learning-paths-heading"
+      >
+        <div className="panel-heading">
+          <div>
+            <p className="panel-eyebrow">ASSIGNED BY YOUR MANAGER</p>
+            <h2 id="assigned-learning-paths-heading">Your learning paths</h2>
           </div>
-        ))}
-      </div>
+        </div>
+
+        {learningPathError && (
+          <p role="alert" style={{ color: "#b42318", fontSize: "11px" }}>
+            {learningPathError}
+          </p>
+        )}
+
+        {learningPaths.length ? (
+          <div className="learning-paths-scroll">
+            {learningPaths.map((path, index) => {
+              const title = typeof path === "string" ? path : path?.title;
+              const status =
+                typeof path === "string" ? "Pending" : path?.status || "Pending";
+
+              return (
+                <div
+                  key={`${title || "learning-path"}-${index}`}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "14px",
+                    padding: "11px 0",
+                    borderBottom:
+                      index === learningPaths.length - 1
+                        ? "none"
+                        : "1px solid var(--ws-border)",
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLearningPathIndex(index)}
+                      style={{
+                        display: "block",
+                        padding: 0,
+                        border: 0,
+                        background: "transparent",
+                        color: "var(--ws-secondary)",
+                        font: "inherit",
+                        fontSize: "12px",
+                        fontWeight: 700,
+                        textAlign: "left",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {title || "Learning path"}
+                    </button>
+                    <small style={{ color: "var(--ws-muted)", fontSize: "10px" }}>
+                      Status: {status}
+                    </small>
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label={`Update status for ${title || "learning path"}`}
+                    style={{ display: "flex", flex: "0 0 auto", gap: "6px" }}
+                  >
+                    {["Pending", "Completed"].map((nextStatus) => (
+                      <button
+                        key={nextStatus}
+                        type="button"
+                        disabled={savingPathIndex !== null}
+                        aria-pressed={status === nextStatus}
+                        onClick={() => {
+                          if (status !== nextStatus) {
+                            updateLearningPathStatus(index, nextStatus);
+                          }
+                        }}
+                        style={{
+                          minHeight: "30px",
+                          padding: "0 9px",
+                          border: "1px solid var(--ws-border)",
+                          borderRadius: "7px",
+                          background:
+                            status === nextStatus
+                              ? "var(--ws-blue-soft)"
+                              : "var(--ws-surface-strong)",
+                          color:
+                            status === nextStatus
+                              ? "var(--ws-blue-deep)"
+                              : "var(--ws-secondary)",
+                          font: "inherit",
+                          fontSize: "10px",
+                          fontWeight: 600,
+                          cursor:
+                            savingPathIndex !== null ? "wait" : "pointer",
+                        }}
+                      >
+                        {nextStatus}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p style={{ margin: 0, color: "var(--ws-muted)", fontSize: "11px" }}>
+            No learning paths have been assigned yet.
+          </p>
+        )}
+      </section>
+
+      {selectedLearningPath && (
+        <div
+          className="learning-path-modal-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setSelectedLearningPathIndex(null);
+            }
+          }}
+        >
+          <section
+            className="learning-path-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="intern-learning-path-dialog-title"
+          >
+            <div className="learning-path-modal-header">
+              <div>
+                <h2 id="intern-learning-path-dialog-title">
+                  {typeof selectedLearningPath === "string"
+                    ? selectedLearningPath
+                    : selectedLearningPath.title}
+                </h2>
+                <p>
+                  Status:{" "}
+                  {typeof selectedLearningPath === "string"
+                    ? "Pending"
+                    : selectedLearningPath.status || "Pending"}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="learning-path-modal-close"
+                onClick={() => setSelectedLearningPathIndex(null)}
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="learning-path-modal-section">
+              <h3>Suggestions for {selectedPathTitle}</h3>
+              {recommendations.length ? (
+                <ol style={{ margin: 0, paddingLeft: "20px" }}>
+                  {recommendations.slice(0, 5).map(({ skill, suggestion }) => (
+                    <li
+                      key={`${skill}-${suggestion}`}
+                      style={{
+                        marginBottom: "9px",
+                        color: "var(--ws-secondary)",
+                        fontSize: "12px",
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      <strong>{skill}:</strong> {suggestion}
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="learning-path-modal-empty">
+                  Suggestions for this learning path are not available yet.
+                </p>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
     </section>
   );
 }
@@ -1922,7 +2251,7 @@ useEffect(() => {
 
   const activeLabel =
     activeModule === "activity"
-      ? "My Journey"
+      ? "Learning Path"
       : modules.find((module) => module.id === activeModule)?.label ||
         "Dashboard";
 
@@ -2104,7 +2433,7 @@ useEffect(() => {
             onClick={() => goTo("/activity")}
           >
             <Icon name="bell" />
-            <span>My Journey</span>
+            <span>Learning Path</span>
             <span className="nav-unread" />
           </button>
         </nav>
