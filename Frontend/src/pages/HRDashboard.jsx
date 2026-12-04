@@ -535,18 +535,20 @@ const assignManager = async (
   }
 };
 
-const filteredInterns = interns.filter(
-  (intern) =>
-    intern.fullName
-      ?.toLowerCase()
-      .includes(searchTerm.toLowerCase()) ||
-    intern.email
-      ?.toLowerCase()
-      .includes(searchTerm.toLowerCase()) ||
-    intern.designation
-      ?.toLowerCase()
-      .includes(searchTerm.toLowerCase())
-);
+const normalizedSearchTerm = searchTerm.trim().toLowerCase();
+const filteredInterns = interns.filter((intern) => {
+  const searchableFields = [
+    intern.fullName,
+    intern.designation,
+    intern.manager,
+    intern.accessManagement?.corporateEmail?.value,
+    ...(intern.skills || []),
+  ];
+
+  return searchableFields.some((value) =>
+    value?.toLowerCase().includes(normalizedSearchTerm)
+  );
+});
 
 
   return (
@@ -579,10 +581,11 @@ const filteredInterns = interns.filter(
     Interns
   </h2>
 <input
-  type="text"
-  placeholder="Search intern..."
+  type="search"
+  placeholder="Search interns..."
   className="hr-search"
   value={searchTerm}
+  aria-label="Search interns by name, designation, manager, corporate email, or skill"
   onChange={(e) =>
     setSearchTerm(e.target.value)
   }
@@ -601,7 +604,7 @@ const filteredInterns = interns.filter(
 </thead>
 
 <tbody>
-  {interns.map((intern) => (
+  {filteredInterns.length ? filteredInterns.map((intern) => (
     <tr key={intern._id}>
       <td>{intern.fullName}</td>
 
@@ -641,7 +644,11 @@ const filteredInterns = interns.filter(
     : "Pending"}
 </td>
     </tr>
-  ))}
+  )) : (
+    <tr>
+      <td colSpan="5">No interns match your search.</td>
+    </tr>
+  )}
 </tbody>
 </table>
 
@@ -810,7 +817,7 @@ if (section === "growthtrack")
 
   if (section === "settings")
     return <SettingsModule theme={theme} setTheme={setTheme} />;
-  return <ActivityModule user={user} />;
+  return null;
 
 }
 
@@ -2448,12 +2455,7 @@ const activeModule = useMemo(() => {
     return matchedModule.id;
   }
 
-  if (
-    location.pathname === "/activity" ||
-    location.pathname === "/hr-dashboard/insights"
-  ) {
-    return "activity";
-  }
+  
 
   return "dashboard";
 }, [location.pathname]);
@@ -2510,11 +2512,10 @@ useEffect(() => {
 }, [activeModule, user]);
 
 
-  const activeLabel =
-    activeModule === "activity"
-      ? "Onboarding Insights"
-      : modules.find((module) => module.id === activeModule)?.label ||
-        "Dashboard";
+ const activeLabel =
+ modules.find((module) => module.id === activeModule)?.label ||
+ "Dashboard";
+ 
   const goTo = (path) => {
     navigate(path, { state: { role } });
     setAvatarMenuOpen(false);
@@ -2662,16 +2663,7 @@ useEffect(() => {
               {module.id === "tasks" && <span className="nav-count">4</span>}
             </button>
           ))}
-          <p className="nav-label nav-label-bottom">YOUR TEAM</p>
-          <button
-            type="button"
-            className={`workspace-nav-item${activeModule === "activity" ? " is-active" : ""}`}
-            onClick={() => goTo("/hr-dashboard/insights")}
-          >
-            <Icon name="bell" />
-            <span>Onboarding Insights</span>
-            <span className="nav-unread" />
-          </button>
+        
         </nav>
         <footer className="sidebar-footer">
           <div className="sidebar-secure">
@@ -2710,16 +2702,7 @@ useEffect(() => {
   </span>
 </span>
 
-            <button
-              className="topbar-help"
-              type="button"
-              onClick={() => goTo("/hr-dashboard/insights")}
-              aria-label="Open recent activity"
-            >
-              <Icon name="bell" />
-              <i />
-            </button>
-            <span className="topbar-divider" />
+         
             <button
               type="button"
               className="topbar-logout"

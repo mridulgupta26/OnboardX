@@ -4,6 +4,9 @@ const upload = require("../config/multer");
 const ktMaterialUpload = require("../config/ktMaterialUpload");
 const authMiddleware = require("../middleware/authMiddleware");
 const Asset = require("../models/Asset");
+const Project = require("../models/Project");
+
+
 const {
   listKMaterials,
   listInternKTMaterials,
@@ -51,8 +54,15 @@ getAllAssets,
 updateAccessManagement,
 assignManager,
 assignLearningPath,
+updateLearningPathSuggestion,
 renameLearningPath,
 deleteLearningPath,
+ createShadow,
+ getAllShadows,
+ getInternShadowTasks,
+ createProject,
+getProjects,
+deleteProject,
 } = require("../controllers/authController");
 
 
@@ -94,6 +104,10 @@ router.post("/assign-task", assignTask);
 router.post(
   "/assign-learning-path",
   assignLearningPath
+);
+router.put(
+  "/learning-path-suggestion",
+  updateLearningPathSuggestion
 );
 
 router.put(
@@ -169,5 +183,16 @@ router.put(
   updateKTMaterial
 );
 router.delete("/kt-materials/:id", deleteKTMaterial);
+
+router.post("/shadow", createShadow);
+
+router.get("/shadow/intern/:email", getInternShadowTasks);
+router.get("/shadow", getAllShadows);
+
+router.post("/projects", createProject);
+
+router.get("/projects", getProjects);
+
+router.delete("/projects/:id", deleteProject);
 
 module.exports = router;

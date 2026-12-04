@@ -7,6 +7,9 @@ const allowedRoles = ["intern", "hr", "it", "manager"];
 const isCompanyEmail = (email) => email.trim().toLowerCase().endsWith(`@${companyEmailDomain}`);
 const crypto = require("crypto");
 const Asset = require("../models/Asset");
+const Shadow = require("../models/Shadow");
+const Project = require("../models/Project");
+
 
 
 
@@ -718,7 +721,7 @@ const assignLearningPath = async (req, res) => {
   try {
     console.log("ASSIGN LEARNING PATH HIT");
     console.log(req.body);
-    const { email, title, assignedBy } = req.body;
+    const { email, title, assignedBy, suggestion = "" } = req.body;
 
     const user = await User.findOne({ email });
 
@@ -732,6 +735,7 @@ const assignLearningPath = async (req, res) => {
       title,
       status: "Pending",
       assignedBy,
+      suggestion: typeof suggestion === "string" ? suggestion.trim() : "",
     });
 
     await user.save();
@@ -750,6 +754,41 @@ const assignLearningPath = async (req, res) => {
     res.status(500).json({
       message: "Server Error",
     });
+  }
+};
+
+const updateLearningPathSuggestion = async (req, res) => {
+  try {
+    const { email, pathIndex, suggestion } = req.body;
+    if (
+      typeof email !== "string" ||
+      !Number.isInteger(pathIndex) ||
+      typeof suggestion !== "string"
+    ) {
+      return res.status(400).json({ message: "Invalid learning path suggestion." });
+    }
+
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(404).json({ message: "Intern not found." });
+    }
+
+    const learningPath = user.learningPaths[pathIndex];
+    if (!learningPath) {
+      return res.status(404).json({ message: "Learning path not found." });
+    }
+
+    learningPath.suggestion = suggestion.trim();
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Learning path suggestion saved.",
+      user,
+    });
+  } catch (error) {
+    console.error("Could not save learning path suggestion:", error);
+    return res.status(500).json({ message: "Could not save learning path suggestion." });
   }
 };
 
@@ -1014,6 +1053,143 @@ const assignManager = async (req, res) => {
   }
 };
 
+
+const createShadow = async (req, res) => {
+  try {
+    const {
+      sessionName,
+      employee,
+      description,
+      totalHours,
+    } = req.body;
+
+    if (
+      !sessionName ||
+      !employee ||
+      !description ||
+      !totalHours
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "All fields are required",
+      });
+    }
+
+    const shadow = await Shadow.create({
+      sessionName,
+      employee,
+      description,
+      totalHours,
+      createdBy: req.user?.userId, // from JWT
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Shadow session created successfully",
+      data: shadow,
+    });
+  } catch (error) {
+    console.error("Create Shadow Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+
+const getAllShadows = async (req, res) => {
+  try {
+    const shadows = await Shadow.find()
+      .populate("employee", "fullName email");
+
+    res.status(200).json({
+      success: true,
+      data: shadows,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+const getInternShadowTasks = async (req, res) => {
+  try {
+    const email = req.params.email?.trim().toLowerCase();
+    if (!email) {
+      return res.status(400).json({
+        success: false,
+        message: "An intern email is required.",
+      });
+    }
+
+    const intern = await User.findOne({ email, role: "intern" }).select("_id");
+    if (!intern) {
+      return res.status(404).json({
+        success: false,
+        message: "Intern not found.",
+      });
+    }
+
+    const shadows = await Shadow.find({ employee: intern._id })
+      .populate("employee", "fullName email")
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      data: shadows,
+    });
+  } catch (error) {
+    console.error("Could not load intern Shadow Training:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Could not load Shadow Training.",
+    });
+  }
+};
+
+const createProject = async (req, res) => {
+  try {
+    const project = await Project.create(req.body);
+
+    res.status(201).json(project);
+  } catch (error) {
+    res.status(500).json({
+      message: error.message,
+    });
+  }
+};
+
+
+const getProjects = async (req, res) => {
+  try {
+    const projects = await Project.find();
+
+    res.status(200).json(projects);
+  } catch (error) {
+    res.status(500).json({
+      message: error.message,
+    });
+  }
+};
+
+const deleteProject = async (req, res) => {
+  try {
+    await Project.findByIdAndDelete(req.params.id);
+
+    res.status(200).json({
+      message: "Project deleted successfully",
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: error.message,
+    });
+  }
+};
+
 module.exports = {
   registerUser,
   loginUser,
@@ -1041,6 +1217,16 @@ returnAsset,
   updateAccessManagement,
   assignManager,
   assignLearningPath,
+  updateLearningPathSuggestion,
   renameLearningPath,
 deleteLearningPath,
+ 
+  createShadow,
+getAllShadows,
+getInternShadowTasks,
+
+
+createProject,
+getProjects,
+deleteProject,
 };

@@ -375,6 +375,12 @@ learningPaths: [
       type: String,
       default: "",
     },
+
+    suggestion: {
+      type: String,
+      default: "",
+      trim: true,
+    },
   },
 ],
 

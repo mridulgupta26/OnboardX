@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { useLocation, useNavigate } from "react-router-dom";
 import Documents from "./Documents";
@@ -34,6 +34,14 @@ const modules = [
     icon: "file",
     path: "/employee-dashboard/kt-materials",
   },
+
+  {
+ id: "projects",
+ label: "Projects",
+ icon: "file",
+ path: "/employee-dashboard/projects",
+},
+
   { id: "settings", label: "Settings", icon: "settings", path: "/settings" },
 
 
@@ -427,6 +435,12 @@ if (section === "growthtrack")
   if (section === "ktmaterials")
     return <InternKTMaterialsModule user={user} />;
 
+  if (section === "shadowtraining")
+    return <InternShadowTrainingModule user={user} />;
+
+  if (section === "projects")
+    return <InternProjectsModule user={user} />;
+  
   if (section === "settings")
     return <SettingsModule theme={theme} setTheme={setTheme} />;
   return <ActivityModule user={user} setUser={setUser} />;
@@ -535,6 +549,238 @@ function InternKTMaterialsModule({ user }) {
           <p>Materials assigned to you by your manager will appear here.</p>
         </div>
       ) : null}
+    </section>
+  );
+}
+
+function InternShadowTrainingModule({ user }) {
+  const [shadowTasks, setShadowTasks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadShadowTasks = async () => {
+      if (!user?.email) {
+        setErrorMessage("Unable to identify your intern account.");
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const response = await axios.get(
+          `http://localhost:5000/api/auth/shadow/intern/${encodeURIComponent(user.email)}`
+        );
+        const assignedTasks = response.data?.data;
+        if (!Array.isArray(assignedTasks)) {
+          throw new Error("The server returned an invalid Shadow Training response.");
+        }
+        if (!cancelled) {
+          setShadowTasks(assignedTasks);
+          setErrorMessage("");
+        }
+      } catch (error) {
+        console.error("Could not load assigned Shadow Training:", error);
+        if (!cancelled) {
+          setErrorMessage(
+            error.response?.data?.message ||
+              "Could not load Shadow Training. Please try again."
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    loadShadowTasks();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.email]);
+
+  return (
+    <section className="module-page intern-shadow-training-page">
+      <div className="module-heading">
+        <div>
+          <p className="workspace-eyebrow">YOUR TEAM</p>
+          <h1>Shadow Training</h1>
+          <p>Shadowing sessions assigned to you by your manager.</p>
+        </div>
+      </div>
+
+      {errorMessage && (
+        <p className="kt-material-page-error" role="alert">{errorMessage}</p>
+      )}
+
+      {loading ? (
+        <div className="workspace-panel kt-materials-message">
+          Loading assigned shadow training...
+        </div>
+      ) : shadowTasks.length ? (
+        <div className="intern-shadow-training-list">
+          {shadowTasks.map((task) => (
+            <article
+              className="workspace-panel intern-shadow-training-card"
+              key={task._id}
+            >
+              <div className="intern-shadow-training-heading">
+                <h2>{task.sessionName}</h2>
+                <span>{task.totalHours} hours</span>
+              </div>
+              {task.employee?.fullName && (
+                <p className="intern-shadow-training-assignee">
+                  Assigned to {task.employee.fullName}
+                </p>
+              )}
+              <p className="intern-shadow-training-description">
+                {task.description}
+              </p>
+            </article>
+          ))}
+        </div>
+      ) : !errorMessage ? (
+        <div className="workspace-panel kt-materials-message">
+          <h2>No shadow training assigned yet</h2>
+          <p>Training assigned by your manager will appear here.</p>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+
+function InternProjectsModule({ user }) {
+  const [projects, setProjects] = useState([]);
+  const [managersByEmail, setManagersByEmail] = useState(new Map());
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadProjects = async () => {
+      if (!user?.email) {
+        setErrorMessage("Your account information is unavailable.");
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
+      setErrorMessage("");
+      try {
+        const [projectsResponse, usersResponse] = await Promise.all([
+          axios.get("http://localhost:5000/api/auth/projects"),
+          axios.get("http://localhost:5000/api/auth/all-users"),
+        ]);
+        if (
+          !Array.isArray(projectsResponse.data) ||
+          !Array.isArray(usersResponse.data?.users)
+        ) {
+          throw new Error("The server returned invalid project data.");
+        }
+
+        if (!cancelled) {
+          const managers = new Map(
+            usersResponse.data.users
+              .filter((account) => account.role === "manager" && account.email)
+              .map((manager) => [
+                manager.email.trim().toLowerCase(),
+                manager.fullName,
+              ])
+          );
+          setManagersByEmail(managers);
+          setProjects(
+            projectsResponse.data.filter(
+              (project) =>
+                project.assignedIntern?.trim().toLowerCase() ===
+                user.email.trim().toLowerCase()
+            )
+          );
+        }
+      } catch (error) {
+        console.error("Could not load assigned projects:", error);
+        if (!cancelled) {
+          setErrorMessage(
+            error.response?.data?.message ||
+              error.message ||
+              "Could not load assigned projects. Please try again."
+          );
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    };
+
+    loadProjects();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.email]);
+
+  return (
+    <section className="module-page">
+      <div className="module-heading">
+        <div>
+          <p className="workspace-eyebrow">
+            PROJECT ASSIGNMENTS
+          </p>
+
+          <h1>My Projects</h1>
+
+          <p>
+            Projects assigned by your manager.
+          </p>
+        </div>
+      </div>
+
+      <div className="workspace-panel">
+
+        <table className="hr-table">
+
+          <thead>
+            <tr>
+              <th scope="col">Project Name</th>
+              <th scope="col">Technology</th>
+              <th scope="col">Description</th>
+              <th scope="col">Assigned By</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {isLoading ? (
+              <tr>
+                <td colSpan="5">Loading assigned projects...</td>
+              </tr>
+            ) : errorMessage ? (
+              <tr>
+                <td colSpan="5" role="alert">{errorMessage}</td>
+              </tr>
+            ) : projects.length ? (
+              projects.map((project) => (
+                <tr key={project._id}>
+                  <td>{project.projectName}</td>
+                  <td>{project.technology}</td>
+                  <td>{project.description || "—"}</td>
+                  <td>
+                    {managersByEmail.get(
+                      project.managerEmail?.trim().toLowerCase()
+                    ) || user.manager || "Manager unavailable"}
+                  </td>
+                  <td>{project.status || "Assigned"}</td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan="5">No projects assigned yet.</td>
+              </tr>
+            )}
+          </tbody>
+
+        </table>
+
+      </div>
     </section>
   );
 }
@@ -1781,118 +2027,6 @@ function ActivityModule({ user, setUser }) {
     selectedLearningPathIndex === null
       ? null
       : learningPaths[selectedLearningPathIndex];
-  const selectedPathTitle =
-    typeof selectedLearningPath === "string"
-      ? selectedLearningPath
-      : selectedLearningPath?.title || "";
-  const normalizedPathTitle = selectedPathTitle
-    .toLocaleLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-  const pathRecommendations = [
-    {
-      matches: ["react"],
-      skill: "React",
-      suggestions: [
-        "Build a reusable component and pass data through props.",
-        "Practice state, effects, and API data in a small feature.",
-      ],
-    },
-    {
-      matches: ["frontend", "front end", "front", "web development"],
-      skill: "Frontend",
-      suggestions: [
-        "Read about React components, props, and state.",
-        "Build a responsive page with HTML, CSS, and JavaScript.",
-      ],
-    },
-    {
-      matches: ["backend", "back end", "back", "server side"],
-      skill: "Backend",
-      suggestions: [
-        "Build a REST API with Node.js and Express.",
-        "Practice request validation, error handling, and database operations.",
-      ],
-    },
-    {
-      matches: ["javascript", "java script", "node js", "nodejs", "express"],
-      skill: "JavaScript / Node.js",
-      suggestions: [
-        "Build an API route with Express and input validation.",
-        "Practice promises, async/await, and error handling.",
-      ],
-    },
-    {
-      matches: ["python", "django", "flask"],
-      skill: "Python",
-      suggestions: [
-        "Build a small application using Python functions and data structures.",
-        "Create a REST endpoint with Django or Flask.",
-      ],
-    },
-    {
-      matches: ["mongo", "mongodb"],
-      skill: "MongoDB",
-      suggestions: [
-        "Practice CRUD operations and document modeling.",
-        "Write queries that filter, sort, and limit results.",
-      ],
-    },
-    {
-      matches: ["sql", "postgres", "mysql", "database"],
-      skill: "SQL / Databases",
-      suggestions: [
-        "Practice joins and aggregations using related tables.",
-        "Explore indexes and transactions with sample data.",
-      ],
-    },
-    {
-      matches: ["java"],
-      skill: "Java",
-      suggestions: [
-        "Model a simple domain using classes and interfaces.",
-        "Write unit tests for a method that handles edge cases.",
-      ],
-    },
-    {
-      matches: ["html", "css", "web design"],
-      skill: "HTML / CSS",
-      suggestions: [
-        "Build a responsive page section with semantic HTML.",
-        "Practice Flexbox and Grid across mobile and desktop widths.",
-      ],
-    },
-    {
-      matches: ["aws", "cloud", "azure"],
-      skill: "Cloud",
-      suggestions: [
-        "Deploy a small application and review its environment settings.",
-        "Practice cloud storage, access control, and monitoring basics.",
-      ],
-    },
-  ];
-
-  const matchingPathRecommendation = pathRecommendations.find(({ matches }) =>
-    matches.some((match) => normalizedPathTitle.includes(match))
-  );
-  const recommendations = matchingPathRecommendation
-    ? matchingPathRecommendation.suggestions.map((suggestion) => ({
-        skill: matchingPathRecommendation.skill,
-        suggestion,
-      }))
-    : selectedPathTitle
-      ? [
-          {
-            skill: selectedPathTitle,
-            suggestion: `Review the core concepts in ${selectedPathTitle} and build a small practical example.`,
-          },
-          {
-            skill: selectedPathTitle,
-            suggestion: `Practice one common workflow in ${selectedPathTitle}, then test your result.`,
-          },
-        ]
-      : [];
-
   useEffect(() => {
     if (selectedLearningPathIndex === null) return undefined;
 
@@ -2104,30 +2238,14 @@ function ActivityModule({ user, setUser }) {
               </button>
             </div>
 
-            <div className="learning-path-modal-section">
-              <h3>Suggestions for {selectedPathTitle}</h3>
-              {recommendations.length ? (
-                <ol style={{ margin: 0, paddingLeft: "20px" }}>
-                  {recommendations.slice(0, 5).map(({ skill, suggestion }) => (
-                    <li
-                      key={`${skill}-${suggestion}`}
-                      style={{
-                        marginBottom: "9px",
-                        color: "var(--ws-secondary)",
-                        fontSize: "12px",
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      <strong>{skill}:</strong> {suggestion}
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="learning-path-modal-empty">
-                  Suggestions for this learning path are not available yet.
-                </p>
+            {typeof selectedLearningPath !== "string" &&
+              selectedLearningPath.suggestion?.trim() && (
+                <div className="learning-path-manager-suggestion">
+                  <h3>Suggestion from your manager</h3>
+                  <p>{selectedLearningPath.suggestion}</p>
+                </div>
               )}
-            </div>
+
           </section>
         </div>
       )}
@@ -2149,8 +2267,13 @@ function EmployeeDashboard({
   const navigate = useNavigate();
   const location = useLocation();
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
+  const sidebarRef = useRef(null);
 
   const [currentTime, setCurrentTime] = useState(() => new Date());
+
+useEffect(() => {
+  if (sidebarRef.current) sidebarRef.current.scrollTop = 0;
+}, []);
 
 useEffect(() => {
   const timer = window.setInterval(() => {
@@ -2191,7 +2314,15 @@ const currentTimeLabel = new Intl.DateTimeFormat("en-IN", {
   const activeModule = useMemo(
     () =>
       modules.find((module) => module.path === location.pathname)?.id ||
-      (location.pathname === "/activity" ? "activity" : "dashboard"),
+      (location.pathname === "/activity"
+        ? "activity"
+        : location.pathname === "/employee-dashboard/shadow-training"
+          ? "shadowtraining"
+          : location.pathname === "/employee-dashboard/projects"
+         ? "projects"
+         : location.pathname === "/employee-dashboard/projects"
+         ? "projects"
+          : "dashboard"),
     [location.pathname],
   );
   useEffect(() => {
@@ -2227,33 +2358,48 @@ useEffect(() => {
 
   if (completed && !user?.workspaceCompleted) {
     const updateWorkspace = async () => {
-      const storedUser = JSON.parse(
-        localStorage.getItem("onboardx-user")
-      );
-
-      await axios.put(
-        `http://localhost:5000/api/auth/profile/${storedUser.email}`,
-        {
-          workspaceCompleted: true,
+      try {
+        const storedUser = JSON.parse(
+          localStorage.getItem("onboardx-user") || "null"
+        );
+        if (!storedUser?.email) {
+          throw new Error("Unable to identify the logged-in user.");
         }
-      );
 
-      setUser((prev) => ({
-  ...prev,
-  workspaceCompleted: true,
-}));
+        const response = await axios.put(
+          `http://localhost:5000/api/auth/profile/${encodeURIComponent(storedUser.email)}`,
+          {
+            workspaceCompleted: true,
+          }
+        );
+
+        const updatedUser = response.data?.user;
+        if (updatedUser) {
+          setUser(updatedUser);
+          localStorage.setItem("onboardx-user", JSON.stringify(updatedUser));
+        } else {
+          setUser((previousUser) => ({
+            ...previousUser,
+            workspaceCompleted: true,
+          }));
+        }
+      } catch (error) {
+        console.error("Could not save workspace completion:", error);
+      }
     };
 
     updateWorkspace();
   }
-}, [activeModule, user]);
+}, [activeModule, setUser, user]);
 
 
   const activeLabel =
     activeModule === "activity"
       ? "Learning Path"
-      : modules.find((module) => module.id === activeModule)?.label ||
-        "Dashboard";
+      : activeModule === "shadowtraining"
+        ? "Shadow Training"
+        : modules.find((module) => module.id === activeModule)?.label ||
+          "Dashboard";
 
         const hasRejectedDocument = Object.values(
   user?.documents || {}
@@ -2294,7 +2440,7 @@ useEffect(() => {
   };
   return (
     <div className={`onboard-workspace theme-${theme}`}>
-      <aside className="workspace-sidebar">
+      <aside className="workspace-sidebar" ref={sidebarRef}>
         <button
           className="workspace-brand"
           type="button"
@@ -2314,21 +2460,14 @@ useEffect(() => {
               aria-label="Change profile photo"
             >
               {profilePic ? <img src={profilePic} alt="" /> : selectedAvatar}
+
             </button>
 
             {avatarMenuOpen && (
               <div className="avatar-menu">
                 <p>Profile Photo</p>
 
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(3, 60px)",
-                    justifyContent: "center",
-                    gap: "10px",
-                    marginBottom: "15px",
-                  }}
-                >
+                <div className="avatar-options">
                   {["👨‍💼", "👩‍💼", "🧑‍💻", "👨‍🔧", "👩‍🎓", "👨‍🚀"].map(
                     (avatar) =>
                       (
@@ -2436,6 +2575,17 @@ useEffect(() => {
             <span>Learning Path</span>
             <span className="nav-unread" />
           </button>
+          <button
+            type="button"
+            className={`workspace-nav-item${activeModule === "shadowtraining" ? " is-active" : ""}`}
+            onClick={() => goTo("/employee-dashboard/shadow-training")}
+            aria-current={activeModule === "shadowtraining" ? "page" : undefined}
+          >
+            <Icon name="check" />
+            <span>Shadow Training</span>
+          </button>
+
+
         </nav>
         <footer className="sidebar-footer">
           <div className="sidebar-secure">

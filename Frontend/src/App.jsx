@@ -202,6 +202,10 @@ const managerDashboardElement = (
       path="/employee-dashboard/kt-materials"
       element={dashboardElement}
     />
+    <Route
+      path="/employee-dashboard/shadow-training"
+      element={dashboardElement}
+    />
 
     <Route path="/hr-dashboard/interns" element={hrDashboardElement} />
     <Route path="/hr-dashboard/documents" element={hrDashboardElement} />
@@ -226,7 +230,8 @@ const managerDashboardElement = (
 
 <Route
   path="/employee-dashboard/it-assets"
-  element={<EmployeeDashboard section="itassets" />} />
+  element={dashboardElement}
+/>
 
 
 <Route
@@ -294,6 +299,22 @@ const managerDashboardElement = (
 <Route
   path="/it-dashboard/settings"
   element={itDashboardElement}
+/>
+
+<Route
+ path="/employee-dashboard/projects"
+ element={
+   <EmployeeDashboard
+     theme={theme}
+     setTheme={setTheme}
+     profilePic={profilePic}
+     setProfilePic={setProfilePic}
+     selectedAvatar={selectedAvatar}
+     setSelectedAvatar={setSelectedAvatar}
+     user={user}
+     setUser={setUser}
+   />
+ }
 />
     </Routes>
 

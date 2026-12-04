@@ -7,15 +7,7 @@ import "./EmployeeDashboard.css";
 
 import DocumentVerification from "./DocumentVerification";
 
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  LabelList,
-} from "recharts";
+
 
 const modules = [
   {
@@ -165,136 +157,150 @@ function Icon({ name, size = 18 }) {
 }
 
 function DashboardHome({ role, user, profilePic, selectedAvatar, onNavigate }) {
- 
-
- 
-  const [documentCount, setDocumentCount] = useState(null);
   const [interns, setInterns] = useState([]);
+  const [allocationCounts, setAllocationCounts] = useState({
+    ktMaterials: 0,
+    projects: 0,
+    learningPaths: 0,
+    shadowTasks: 0,
+  });
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
+
   const totalInterns = interns.length;
-
-  const pendingDocuments = interns.reduce((count, intern) => {
-  const docs = intern.documents || {};
-
-  return (
-    count +
-    Object.values(docs).filter(
-      (doc) => doc?.status === "Pending"
-    ).length
+  const allocationTotal = totalInterns * 4;
+  const completedAllocations = Object.values(allocationCounts).reduce(
+    (total, count) => total + count,
+    0
   );
-}, 0);
-
-const pendingReviews = interns.reduce((count, intern) => {
-  const docs = intern.documents || {};
-
-  return (
-    count +
-    Object.values(docs).filter(
-      (doc) => doc?.status === "Pending"
-    ).length
-  );
-}, 0);
-
-const verifiedInterns = interns.filter(
-  (intern) => {
-    const docs = Object.values(
-      intern.documents || {}
-    );
-
-    return (
-      docs.length > 0 &&
-      docs.every(
-        (doc) => doc?.status === "Verified"
-      )
-    );
-  }
-).length;
-
-const internsWithTasks = interns.filter(
-  (intern) =>
-    (intern.assignedTasks || []).length > 0
-).length;
-
-const documentProgress =
-  totalInterns > 0
-    ? verifiedInterns / totalInterns
-    : 0;
-
-const taskProgress =
-  totalInterns > 0
-    ? internsWithTasks / totalInterns
-    : 0;
-
-const hrProgress = Math.round(
-  ((documentProgress + taskProgress) / 2) *
-    100
-);
-
-
-
-
-  const fetchInterns = async () => {
-  try {
-    const response = await axios.get(
-      "http://localhost:5000/api/auth/all-users"
-    );
-
-    const filteredInterns =
-      response.data.users.filter(
-        (user) => user.role === "intern"
-      );
-
-      console.log("Interns Data:", filteredInterns);
-
-    setInterns(filteredInterns);
-  } catch (error) {
-    console.error(error);
-  }
-};
-
-useEffect(() => {
-  fetchInterns();
-}, []);
+  const allocationProgress =
+    allocationTotal > 0
+      ? Math.round((completedAllocations / allocationTotal) * 100)
+      : 0;
 
   useEffect(() => {
     let cancelled = false;
+    const managerEmail = user?.email?.trim().toLowerCase();
+    const managerName = user?.fullName?.trim();
 
-    const loadDocumentCount = async () => {
+    const loadManagerOverview = async () => {
+      if (!managerEmail || !managerName) {
+        setErrorMessage("Manager account information is unavailable.");
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
+      setErrorMessage("");
       try {
-        const storedUser = JSON.parse(
-          localStorage.getItem("onboardx-user") || "null",
+        const [
+          internsResponse,
+          materialsResponse,
+          projectsResponse,
+          shadowsResponse,
+        ] = await Promise.all([
+          axios.get("http://localhost:5000/api/auth/interns"),
+          axios.get("http://localhost:5000/api/auth/kt-materials", {
+            params: { managerEmail },
+          }),
+          axios.get("http://localhost:5000/api/auth/projects"),
+          axios.get("http://localhost:5000/api/auth/shadow"),
+        ]);
+        const allInterns = internsResponse.data;
+        const materials = materialsResponse.data;
+        const allProjects = projectsResponse.data;
+        const shadows = shadowsResponse.data?.data;
+
+        if (
+          !Array.isArray(allInterns) ||
+          !Array.isArray(materials) ||
+          !Array.isArray(allProjects) ||
+          !Array.isArray(shadows)
+        ) {
+          throw new Error("The server returned invalid manager dashboard data.");
+        }
+
+        const managerInterns = allInterns.filter(
+          (intern) => intern.manager === managerName
         );
-
-        const email = user?.email || storedUser?.email;
-
-        if (!email) return;
-
-        const response = await axios.get(
-          `http://localhost:5000/api/auth/profile/${encodeURIComponent(email)}`,
+        const internEmails = new Set(
+          managerInterns.map((intern) => intern.email?.trim().toLowerCase())
         );
-
-        const savedDocuments = response.data.documents || {};
-        const documentIds = ["aadhaar", "pan", "resume", "degree"];
-
-        const count = documentIds.filter((id) =>
-          Boolean(savedDocuments[id]),
-        ).length;
+        const internIds = new Set(managerInterns.map((intern) => intern._id));
+        const ktInternEmails = new Set(
+          materials.flatMap((material) =>
+            (material.assignedInterns || [])
+              .map((intern) => intern.email?.trim().toLowerCase())
+              .filter((email) => internEmails.has(email))
+          )
+        );
+        const assignedProjects = allProjects.filter((project) => {
+          const assignedEmail = project.assignedIntern?.trim().toLowerCase();
+          const projectManagerEmail =
+            project.managerEmail?.trim().toLowerCase();
+          return (
+            internEmails.has(assignedEmail) &&
+            (!projectManagerEmail || projectManagerEmail === managerEmail)
+          );
+        });
+        const projectsInternEmails = new Set(
+          assignedProjects.map((project) =>
+            project.assignedIntern?.trim().toLowerCase()
+          )
+        );
+        const learningPathInternEmails = new Set();
+        managerInterns.forEach((intern) => {
+          if (
+            (intern.learningPaths || []).some(
+              (path) =>
+                path.assignedBy?.trim().toLowerCase() ===
+                managerName.toLowerCase()
+            )
+          ) {
+            learningPathInternEmails.add(intern.email?.trim().toLowerCase());
+          }
+        });
+        const shadowInternIds = new Set(
+          shadows
+            .filter((shadow) =>
+              internIds.has(shadow.employee?._id || shadow.employee)
+            )
+            .map((shadow) => shadow.employee?._id || shadow.employee)
+        );
 
         if (!cancelled) {
-          setDocumentCount(count);
+          setInterns(
+            [...managerInterns].sort(
+              (left, right) =>
+                new Date(right.createdAt || 0) - new Date(left.createdAt || 0)
+            )
+          );
+          setAllocationCounts({
+            ktMaterials: ktInternEmails.size,
+            projects: projectsInternEmails.size,
+            learningPaths: learningPathInternEmails.size,
+            shadowTasks: shadowInternIds.size,
+          });
         }
       } catch (error) {
-        console.error("Could not load document count:", error);
+        console.error("Could not load manager dashboard overview:", error);
+        if (!cancelled) {
+          setErrorMessage(
+            error.response?.data?.message ||
+              error.message ||
+              "Could not load manager dashboard data. Please try again."
+          );
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
       }
     };
 
-    loadDocumentCount();
-
+    loadManagerOverview();
     return () => {
       cancelled = true;
     };
-  }, [user?.email]);
- 
-  
+  }, [user?.email, user?.fullName]);
 
   return (
     <div className="workspace-home">
@@ -305,11 +311,11 @@ useEffect(() => {
        </p>
 
       <h1>
-       Welcome back, Manager
+       Welcome back, {user?.fullName?.split(" ")[0] || "Manager"}
       </h1>
 
        <p>
-        Manage interns, review documents and track onboarding progress.
+        Monitor your interns and their assigned onboarding resources.
         </p>
         </div>
         <button
@@ -330,33 +336,29 @@ useEffect(() => {
         <div className="summary-topline">
           <div>
            <span className="summary-kicker">
-              MANAGER DASHBOARD
-          </span>
+                MANAGER DASHBOARD
+            </span>
 
-         <h2>HR Operations Overview</h2>
-          </div>
-           <span className="summary-number">
-           {hrProgress}%
-          </span>
+           <h2>Manager Operations Overview</h2>
+            </div>
+             <span className="summary-number">
+             {allocationProgress}%
+            </span>
           
         </div>
         <div className="summary-track">
-         <span
+           <span
   style={{
-    width: `${hrProgress}%`,
+    width: `${allocationProgress}%`,
   }}
 />
         </div>
         <div className="summary-bottomline">
-          <span>
-  Track interns, verify documents and manage onboarding activities.
+            <span>
+  {isLoading
+    ? "Loading assigned resources..."
+    : `${completedAllocations} of ${allocationTotal} resource assignments are in place across your interns.`}
 </span>
-          <button
-  type="button"
-  onClick={() => onNavigate("/manager-dashboard/assignments")}
->
-  Manage Tasks <Icon name="arrow" size={15} />
-</button>
         </div>
       </section>
 
@@ -366,12 +368,12 @@ useEffect(() => {
             <Icon name="check" />
           </span>
           <span className="stat-label">
-           Total Interns
+           My Interns
          </span>
 
          <strong>
-  {totalInterns}
-  <small> /Active</small>
+  {isLoading || errorMessage ? "—" : totalInterns}
+  <small> assigned</small>
 </strong>
 
         </div>
@@ -382,12 +384,12 @@ useEffect(() => {
           </span>
 
           <span className="stat-label">
-           Pending Documents
+           Learning Paths
           </span>
 
           <strong>
-  {pendingDocuments}
-  <small> / Pending</small>
+  {isLoading || errorMessage ? "—" : allocationCounts.learningPaths}
+  <small> / {totalInterns} interns</small>
 </strong>
         </div>
 
@@ -396,10 +398,10 @@ useEffect(() => {
             <Icon name="person" />
           </span>
           <span className="stat-label">
-             Pending Reviews
+             Project Allocation
         </span>
          <strong className="stat-role">
-  {pendingReviews} Open
+  {isLoading || errorMessage ? "—" : allocationCounts.projects} / {totalInterns} interns
 </strong>
         </div>
       </div>
@@ -409,21 +411,26 @@ useEffect(() => {
           <div className="panel-heading">
             <div>
              <p className="panel-eyebrow">
-                INTERN DIRECTORY
+               YOUR TEAM
              </p>
 
-              <h2>Recent Interns</h2>
+             <h2>My Interns</h2>
             </div>
             <button
               type="button"
               className="text-action"
              onClick={() => onNavigate("/manager-dashboard/interns")}
             >
-             View All <Icon name="arrow" size={14} />
+             View Interns <Icon name="arrow" size={14} />
             </button>
           </div>
-    <div className="task-preview-list">
-{interns.slice(0, 2).map((intern) => (
+    {errorMessage ? (
+      <p className="manager-dashboard-error" role="alert">{errorMessage}</p>
+    ) : isLoading ? (
+      <p className="manager-dashboard-message">Loading your interns...</p>
+    ) : interns.length ? (
+      <div className="task-preview-list">
+{interns.slice(0, 3).map((intern) => (
   <div
     key={intern._id}
     className="task-preview-row"
@@ -436,52 +443,47 @@ useEffect(() => {
       </small>
     </div>
 
-    <span className="task-date">
-      {
-        Object.values(
-          intern.documents || {}
-        ).filter(
-          (doc) =>
-            doc?.status === "Verified"
-        ).length
-      }
-      /4
-    </span>
   </div>
 ))}
 
  </div>
-
+    ) : (
+      <p className="manager-dashboard-message">
+        No interns are assigned to your account yet.
+      </p>
+    )}
 </section>
 
  
         <section className="workspace-panel activity-preview">
           <div className="panel-heading">
             <div>
-              <p className="panel-eyebrow">JOURNEY TIMELINE</p>
-              <h2>My Journey</h2>
+              <p className="panel-eyebrow">RESOURCE COVERAGE</p>
+              <h2>Team Allocation</h2>
             </div>
-            <span className="activity-live">
-              <i /> LIVE
-            </span>
           </div>
-          <div className="activity-line">
-            <span className="activity-marker marker-green" />
-            <span>
-              <strong>Degree Verification Pending</strong>
-               <small>3 documents awaiting review</small>
-            </span>
-            <time>Today</time>
+          {errorMessage ? (
+            <p className="manager-dashboard-error" role="alert">
+              Allocation data is unavailable.
+            </p>
+          ) : (
+          <div className="manager-allocation-list">
+            {[
+              ["KT Materials", allocationCounts.ktMaterials],
+              ["Project Allocation", allocationCounts.projects],
+              ["Learning Paths", allocationCounts.learningPaths],
+              ["Shadow Tasks", allocationCounts.shadowTasks],
+            ].map(([label, count]) => (
+              <div className="manager-allocation-row" key={label}>
+                <span className="activity-marker marker-blue" />
+                <strong>{label}</strong>
+                <span>
+                  {isLoading ? "—" : `${count} / ${totalInterns} interns`}
+                </span>
+              </div>
+            ))}
           </div>
-          <div className="activity-line">
-            <span className="activity-marker marker-blue" />
-            <span>
-             <strong>Employee ID Assignment</strong>
-             <small>2 interns waiting for assignment</small>
-            </span>
-
-            <time>Today</time>
-          </div>
+          )}
         </section>
       </div>
     </div>
@@ -526,18 +528,20 @@ setInterns(assignedInterns);
     console.error(error);
   }
 };
-const filteredInterns = interns.filter(
-  (intern) =>
-    intern.fullName
-      ?.toLowerCase()
-      .includes(searchTerm.toLowerCase()) ||
-    intern.email
-      ?.toLowerCase()
-      .includes(searchTerm.toLowerCase()) ||
-    intern.designation
-      ?.toLowerCase()
-      .includes(searchTerm.toLowerCase())
-);
+const normalizedSearchTerm = searchTerm.trim().toLowerCase();
+const filteredInterns = interns.filter((intern) => {
+  const searchableFields = [
+    intern.fullName,
+    intern.email,
+    intern.designation,
+    intern.accessManagement?.corporateEmail?.value,
+    ...(intern.skills || []),
+  ];
+
+  return searchableFields.some((value) =>
+    value?.toLowerCase().includes(normalizedSearchTerm)
+  );
+});
 
 
   return (
@@ -570,10 +574,11 @@ const filteredInterns = interns.filter(
     Interns
   </h2>
 <input
-  type="text"
+  type="search"
   placeholder="Search intern..."
   className="hr-search"
   value={searchTerm}
+  aria-label="Search interns by name, email, designation, or skill"
   onChange={(e) =>
     setSearchTerm(e.target.value)
   }
@@ -590,7 +595,7 @@ const filteredInterns = interns.filter(
 </thead>
 
 <tbody>
-  {interns.map((intern) => (
+  {filteredInterns.length ? filteredInterns.map((intern) => (
     <tr key={intern._id}>
       <td>{intern.fullName}</td>
 
@@ -605,7 +610,11 @@ const filteredInterns = interns.filter(
           : "No Skills Added"}
       </td>
     </tr>
-  ))}
+  )) : (
+    <tr>
+      <td colSpan="3">No interns match your search.</td>
+    </tr>
+  )}
 </tbody>
 </table>
 
@@ -718,6 +727,9 @@ function LearningPathsModule() {
   const [selectedPathIndex, setSelectedPathIndex] = useState(null);
   const [editedPathName, setEditedPathName] = useState("");
   const [isRenamingPath, setIsRenamingPath] = useState(false);
+  const [newPathSuggestion, setNewPathSuggestion] = useState("");
+  const [selectedPathSuggestion, setSelectedPathSuggestion] = useState("");
+  const [isSavingSuggestion, setIsSavingSuggestion] = useState(false);
 
   const getPathTitle = (path) =>
     typeof path === "string" ? path : path?.title || "";
@@ -814,6 +826,7 @@ await axios.post(
     email: selectedIntern.email,
     title,
     assignedBy: storedManager.fullName,
+    suggestion: newPathSuggestion.trim(),
   }
 );
 
@@ -830,6 +843,7 @@ setInterns((currentInterns) =>
               title,
               status: "Pending",
               assignedBy: storedManager.fullName,
+              suggestion: newPathSuggestion.trim(),
             },
           ],
         }
@@ -838,8 +852,45 @@ setInterns((currentInterns) =>
 );
 
 setLearningPathName("");
+setNewPathSuggestion("");
 setSelectedPathIndex(null);
 setIsRenamingPath(false);
+  };
+
+  const handleSavePathSuggestion = async () => {
+    if (!selectedIntern || selectedPathIndex === null || isSavingSuggestion) return;
+
+    setIsSavingSuggestion(true);
+    try {
+      const suggestion = selectedPathSuggestion.trim();
+      await axios.put(
+        "http://localhost:5000/api/auth/learning-path-suggestion",
+        {
+          email: selectedIntern.email,
+          pathIndex: selectedPathIndex,
+          suggestion,
+        }
+      );
+
+      setInterns((currentInterns) =>
+        currentInterns.map((intern) => {
+          if (intern._id !== selectedInternId) return intern;
+          const learningPaths = [...(intern.learningPaths || [])];
+          const path = learningPaths[selectedPathIndex];
+          learningPaths[selectedPathIndex] =
+            typeof path === "string"
+              ? { title: path, suggestion }
+              : { ...path, suggestion };
+          return { ...intern, learningPaths };
+        })
+      );
+      setErrorMessage("");
+    } catch (error) {
+      console.error("Could not save learning path suggestion:", error);
+      setErrorMessage("Could not save the suggestion. Please try again.");
+    } finally {
+      setIsSavingSuggestion(false);
+    }
   };
 
   const handleRenameLearningPath = async() => {
@@ -1097,6 +1148,9 @@ console.log("DELETE API CALLED");
                         setSelectedPathIndex(index);
                         setEditedPathName("");
                         setIsRenamingPath(false);
+                        setSelectedPathSuggestion(
+                          typeof path === "string" ? "" : path.suggestion || ""
+                        );
                       }}
                     >
                       {getPathTitle(path)}
@@ -1130,6 +1184,30 @@ console.log("DELETE API CALLED");
 
             {selectedPathIndex !== null && selectedPath && (
               <section className="learning-path-modal-section">
+                <h3>Suggestion for intern</h3>
+                <label htmlFor="learning-path-suggestion">
+                  Add a short suggestion that will appear in the intern&apos;s Learning Path.
+                </label>
+                <textarea
+                  id="learning-path-suggestion"
+                  className="learning-path-suggestion-input"
+                  value={selectedPathSuggestion}
+                  onChange={(event) =>
+                    setSelectedPathSuggestion(event.target.value)
+                  }
+                  placeholder="For example: Read about React components, props, and state."
+                  rows={3}
+                />
+                <div className="learning-path-modal-actions">
+                  <button
+                    type="button"
+                    className="learning-path-modal-submit"
+                    onClick={handleSavePathSuggestion}
+                    disabled={isSavingSuggestion}
+                  >
+                    {isSavingSuggestion ? "Saving..." : "Save Suggestion"}
+                  </button>
+                </div>
                 {isRenamingPath && (
                   <>
                     <label htmlFor="learning-path-rename">Path Name</label>
@@ -1165,6 +1243,17 @@ console.log("DELETE API CALLED");
                 onChange={(event) => setLearningPathName(event.target.value)}
                 placeholder="Enter a learning path"
               />
+              <label htmlFor="learning-path-new-suggestion">
+                Suggestion for intern
+              </label>
+              <textarea
+                id="learning-path-new-suggestion"
+                className="learning-path-suggestion-input"
+                value={newPathSuggestion}
+                onChange={(event) => setNewPathSuggestion(event.target.value)}
+                placeholder="Add a short, practical recommendation"
+                rows={3}
+              />
               {selectedPathAlreadyAssigned && (
                 <p className="learning-path-assignment-note">
                   This learning path is already assigned to this intern.
@@ -1181,7 +1270,6 @@ console.log("DELETE API CALLED");
               </div>
             </form>
 
-            
           </section>
         </div>
       )}
@@ -1327,6 +1415,9 @@ function KTMaterialsModule() {
             "http://localhost:5000/api/auth/kt-materials",
             formData
           );
+
+          await fetchShadowTasks();
+          
       const savedMaterial = response.data;
       setMaterials((current) =>
         editingMaterial
@@ -1610,37 +1701,533 @@ function KTMaterialsModule() {
 }
 
 function ShadowTasksModule() {
+  const [showForm, setShowForm] = useState(false);
+  const [sessionName, setSessionName] = useState("");
+  const [employee, setEmployee] = useState("");
+  const [description, setDescription] = useState("");
+  const [totalHours, setTotalHours] = useState("");
+  const [users, setUsers] = useState([]);
+  const [shadowTasks, setShadowTasks] = useState([]);
+  const [isLoadingUsers, setIsLoadingUsers] = useState(true);
+  const [isLoadingShadowTasks, setIsLoadingShadowTasks] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
+
+  const fetchShadowTasks = async () => {
+    if (!shadowTasks.length) setIsLoadingShadowTasks(true);
+    try {
+      const response = await axios.get(
+        "http://localhost:5000/api/auth/shadow"
+      );
+      const tasks = response.data?.data;
+      if (!Array.isArray(tasks)) {
+        throw new Error("The server returned an invalid Shadow Tasks response.");
+      }
+      setShadowTasks(tasks);
+      return true;
+    } catch (error) {
+      console.error("Could not load Shadow Tasks:", error);
+      setErrorMessage(
+        error.response?.data?.message ||
+          "Could not load Shadow Tasks. Please try again."
+      );
+      return false;
+    } finally {
+      setIsLoadingShadowTasks(false);
+    }
+  };
+
+  useEffect(() => {
+    const fetchUsers = async () => {
+      try {
+        const response = await axios.get(
+          "http://localhost:5000/api/auth/all-users"
+        );
+        const storedManager = JSON.parse(
+          localStorage.getItem("onboardx-user") || "null"
+        );
+        const allUsers = Array.isArray(response.data?.users)
+          ? response.data.users
+          : [];
+
+        setUsers(
+          allUsers.filter(
+            (user) =>
+              user.role === "intern" &&
+              user.manager === storedManager?.fullName
+          )
+        );
+      } catch (error) {
+        console.error("Could not load interns for Shadow Tasks:", error);
+        setErrorMessage("Could not load interns. Please try again.");
+      } finally {
+        setIsLoadingUsers(false);
+      }
+    };
+
+    fetchUsers();
+    fetchShadowTasks();
+  }, []);
+
+  const handleCreateShadowTask = async (event) => {
+    event.preventDefault();
+    setIsSaving(true);
+    setErrorMessage("");
+    setSuccessMessage("");
+
+    try {
+      await axios.post("http://localhost:5000/api/auth/shadow", {
+        sessionName: sessionName.trim(),
+        employee,
+        description: description.trim(),
+        totalHours,
+      });
+
+      setSessionName("");
+      setEmployee("");
+      setDescription("");
+      setTotalHours("");
+      setShowForm(false);
+      await fetchShadowTasks();
+      setSuccessMessage("Shadow task created successfully.");
+    } catch (error) {
+      console.error("Could not create Shadow Task:", error);
+      setErrorMessage(
+        error.response?.data?.message ||
+          "Could not create Shadow Task. Please try again."
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   return (
-    <section className="module-page">
-
+    <section className="module-page shadow-tasks-page">
       <div className="module-heading">
-        <h1>Shadow Tasks</h1>
+        <div>
+          <h1>Shadow Tasks</h1>
+          <p>Assign shadowing sessions to your interns.</p>
+        </div>
+        {!showForm && (
+          <button
+            type="button"
+            className="kt-material-primary-button"
+            onClick={() => {
+              setErrorMessage("");
+              setSuccessMessage("");
+              setShowForm(true);
+            }}
+          >
+            Create Shadow Task
+          </button>
+        )}
       </div>
 
-      <div className="workspace-panel">
-        <p>
-          Assign shadowing tasks to interns.
+      {errorMessage && (
+        <p className="kt-material-page-error" role="alert">
+          {errorMessage}
         </p>
-      </div>
+      )}
+      {successMessage && (
+        <p className="shadow-task-success" role="status">
+          {successMessage}
+        </p>
+      )}
 
+      {showForm && (
+        <form
+          className="workspace-panel shadow-task-form"
+          onSubmit={handleCreateShadowTask}
+        >
+          <div className="shadow-task-form-fields">
+            <label className="assign-asset-field">
+              <span>Session Name</span>
+              <input
+                className="assign-asset-control"
+                type="text"
+                value={sessionName}
+                onChange={(event) => setSessionName(event.target.value)}
+                placeholder="Enter session name"
+                required
+              />
+            </label>
+
+            <label className="assign-asset-field">
+              <span>Select Intern</span>
+              <select
+                className="assign-asset-control"
+                value={employee}
+                onChange={(event) => setEmployee(event.target.value)}
+                required
+                disabled={isLoadingUsers || !users.length}
+              >
+                <option value="">
+                  {isLoadingUsers ? "Loading interns..." : "Select an intern"}
+                </option>
+                {users.map((user) => (
+                  <option key={user._id} value={user._id}>
+                    {user.fullName}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="assign-asset-field">
+              <span>Description</span>
+              <textarea
+                className="assign-asset-control shadow-task-description"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder="Describe the shadowing task"
+                required
+              />
+            </label>
+
+            <label className="assign-asset-field">
+              <span>Total Hours</span>
+              <input
+                className="assign-asset-control"
+                type="number"
+                min="1"
+                step="0.5"
+                value={totalHours}
+                onChange={(event) => setTotalHours(event.target.value)}
+                placeholder="Enter total hours"
+                required
+              />
+            </label>
+          </div>
+
+          <div className="assign-asset-actions shadow-task-actions">
+            <button
+              type="button"
+              className="assign-asset-button assign-asset-button-secondary"
+              onClick={() => setShowForm(false)}
+              disabled={isSaving}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="assign-asset-button assign-asset-button-primary"
+              disabled={isSaving || isLoadingUsers || !users.length}
+            >
+              {isSaving ? "Creating..." : "Create Shadow Task"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <section className="shadow-task-list-section" aria-labelledby="created-shadow-tasks-title">
+        <h2 id="created-shadow-tasks-title">Created Shadow Tasks</h2>
+        {isLoadingShadowTasks ? (
+          <div className="workspace-panel shadow-task-message">
+            Loading shadow tasks...
+          </div>
+        ) : shadowTasks.length ? (
+          <div className="shadow-task-list">
+            {shadowTasks.map((task) => (
+              <article className="workspace-panel shadow-task-card" key={task._id}>
+                <div className="shadow-task-card-heading">
+                  <h3>{task.sessionName}</h3>
+                  <span>{task.totalHours} hours</span>
+                </div>
+                <p className="shadow-task-assignee">
+                  Assigned to:{" "}
+                  {task.employee?.fullName || "Intern name unavailable"}
+                </p>
+                <p className="shadow-task-card-description">{task.description}</p>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="workspace-panel shadow-task-message">
+            <p>No shadow tasks created yet.</p>
+          </div>
+        )}
+      </section>
     </section>
   );
 }
 
-function ProjectAllocationModule() {
+function ProjectAllocationModule({ user }) {
+  const [projectName, setProjectName] = useState("");
+  const [technology, setTechnology] = useState("");
+  const [selectedIntern, setSelectedIntern] = useState("");
+  const [interns, setInterns] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [deletingProjectId, setDeletingProjectId] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+
+  const managerEmail = user?.email?.trim().toLowerCase();
+  const managerName = user?.fullName;
+
+  useEffect(() => {
+    let isCurrent = true;
+
+    const fetchProjectData = async () => {
+      if (!managerEmail || !managerName) {
+        setErrorMessage("Manager account information is unavailable.");
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
+      setErrorMessage("");
+
+      try {
+        const [internsResponse, projectsResponse] = await Promise.all([
+          axios.get("http://localhost:5000/api/auth/interns"),
+          axios.get("http://localhost:5000/api/auth/projects"),
+        ]);
+        if (!Array.isArray(internsResponse.data) || !Array.isArray(projectsResponse.data)) {
+          throw new Error("The server returned invalid project allocation data.");
+        }
+
+        if (isCurrent) {
+          const managerInterns = internsResponse.data.filter(
+            (intern) => intern.manager === managerName
+          );
+          const managerInternEmails = new Set(
+            managerInterns.map((intern) => intern.email?.toLowerCase())
+          );
+
+          setInterns(managerInterns);
+          setProjects(
+            projectsResponse.data.filter(
+              (project) => {
+                const projectManagerEmail =
+                  project.managerEmail?.trim().toLowerCase();
+                return projectManagerEmail
+                  ? projectManagerEmail === managerEmail
+                  : managerInternEmails.has(
+                      project.assignedIntern?.toLowerCase()
+                    );
+              }
+            )
+          );
+        }
+      } catch (error) {
+        console.error("Could not load project allocation data:", error);
+        if (isCurrent) {
+          setErrorMessage(
+            error.response?.data?.message ||
+              error.message ||
+              "Could not load project allocation data. Please try again."
+          );
+        }
+      } finally {
+        if (isCurrent) setIsLoading(false);
+      }
+    };
+
+    fetchProjectData();
+    return () => {
+      isCurrent = false;
+    };
+  }, [managerEmail, managerName]);
+
+  const handleCreateProject = async (event) => {
+    event.preventDefault();
+    setErrorMessage("");
+
+    if (!selectedIntern || !managerEmail) {
+      setErrorMessage("Select an assigned intern before creating a project.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const response = await axios.post(
+        "http://localhost:5000/api/auth/projects",
+        {
+          projectName: projectName.trim(),
+          technology: technology.trim(),
+          assignedIntern: selectedIntern,
+          managerEmail,
+          status: "Assigned",
+        }
+      );
+
+      if (!response.data?._id) {
+        throw new Error("The server did not return the created project.");
+      }
+
+      setProjects((currentProjects) => [response.data, ...currentProjects]);
+      setProjectName("");
+      setTechnology("");
+      setSelectedIntern("");
+    } catch (error) {
+      console.error("Could not create project:", error);
+      setErrorMessage(
+        error.response?.data?.message ||
+          error.message ||
+          "Could not create project. Please try again."
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDeleteProject = async (projectId) => {
+    setErrorMessage("");
+    setDeletingProjectId(projectId);
+    try {
+      await axios.delete(
+        `http://localhost:5000/api/auth/projects/${projectId}`
+      );
+      setProjects((currentProjects) =>
+        currentProjects.filter((project) => project._id !== projectId)
+      );
+    } catch (error) {
+      console.error("Could not delete project:", error);
+      setErrorMessage(
+        error.response?.data?.message ||
+          "Could not delete project. Please try again."
+      );
+    } finally {
+      setDeletingProjectId("");
+    }
+  };
+
+  const internByEmail = new Map(
+    interns.map((intern) => [intern.email?.toLowerCase(), intern])
+  );
+
   return (
-    <section className="module-page">
-
+    <section className="module-page project-allocation-page">
       <div className="module-heading">
-        <h1>Project Allocation</h1>
+        <div>
+          <p className="workspace-eyebrow">PROJECT MANAGEMENT</p>
+          <h1>Project Allocation</h1>
+          <p>Create projects and assign them to your interns.</p>
+        </div>
       </div>
 
-      <div className="workspace-panel">
-        <p>
-          Assign projects to interns.
-        </p>
-      </div>
+      <form
+        className="workspace-panel project-allocation-form"
+        onSubmit={handleCreateProject}
+      >
+        <h2>Create Project</h2>
+        <div className="project-allocation-fields">
+          <label>
+            <span>Project Name</span>
+            <input
+              type="text"
+              className="hr-search"
+              value={projectName}
+              onChange={(event) => setProjectName(event.target.value)}
+              required
+            />
+          </label>
+          <label>
+            <span>Technology</span>
+            <input
+              type="text"
+              className="hr-search"
+              value={technology}
+              onChange={(event) => setTechnology(event.target.value)}
+              required
+            />
+          </label>
+          <label>
+            <span>Assigned Intern</span>
+            <select
+              className="hr-search"
+              value={selectedIntern}
+              onChange={(event) => setSelectedIntern(event.target.value)}
+              required
+              disabled={isLoading || !interns.length}
+            >
+              <option value="">
+                {isLoading ? "Loading interns..." : "Select intern"}
+              </option>
+              {interns.map((intern) => (
+                <option key={intern._id} value={intern.email}>
+                  {intern.fullName || "Intern name unavailable"}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <button
+          type="submit"
+          className="text-action"
+          disabled={isSaving || isLoading || !interns.length}
+        >
+          {isSaving ? "Creating..." : "Create Project"}
+        </button>
+        {errorMessage && (
+          <p className="project-allocation-error" role="alert">
+            {errorMessage}
+          </p>
+        )}
+      </form>
 
+      <section
+        className="workspace-panel project-allocation-list"
+        aria-labelledby="assigned-projects-heading"
+      >
+        <h2 id="assigned-projects-heading">Assigned Projects</h2>
+        <div className="project-allocation-table-wrapper">
+          <table className="hr-table project-allocation-table">
+            <thead>
+              <tr>
+                <th scope="col">Project Name</th>
+                <th scope="col">Technology</th>
+                <th scope="col">Assigned Intern</th>
+                <th scope="col">Corporate Email</th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {isLoading ? (
+                <tr>
+                  <td colSpan="6">Loading assigned projects...</td>
+                </tr>
+              ) : projects.length ? (
+                projects.map((project) => {
+                  const intern = internByEmail.get(
+                    project.assignedIntern?.toLowerCase()
+                  );
+                  return (
+                    <tr key={project._id}>
+                      <td>{project.projectName}</td>
+                      <td>{project.technology}</td>
+                      <td>{intern?.fullName || "Intern unavailable"}</td>
+                      <td>
+                        {intern?.accessManagement?.corporateEmail?.value ||
+                          "Not assigned"}
+                      </td>
+                      <td>{project.status || "Assigned"}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="text-action project-delete-action"
+                          onClick={() => handleDeleteProject(project._id)}
+                          disabled={deletingProjectId === project._id}
+                        >
+                          {deletingProjectId === project._id
+                            ? "Deleting..."
+                            : "Delete"}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan="6">No projects assigned yet.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </section>
   );
 }
@@ -1684,7 +2271,7 @@ if (section === "shadowtasks")
   return <ShadowTasksModule />;
 
 if (section === "projects")
-  return <ProjectAllocationModule />;
+  return <ProjectAllocationModule user={user} />;
 
   if (section === "settings")
     return <SettingsModule theme={theme} setTheme={setTheme} />;
@@ -2591,6 +3178,7 @@ function AssignTasksModule() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isEditing, setIsEditing] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
+  const [shadowTasks, setShadowTasks] = useState([]);
 
   const fetchInterns = async () => {
     try {
@@ -2716,7 +3304,7 @@ function AssignTasksModule() {
       setTaskTitle("");
       setDueDate("");
       setSelectedIntern("");
-      setShowForm(false);
+     
     } catch (error) {
       console.error(error);
       setErrorMessage("Unable to assign task. Please try again.");
@@ -2724,6 +3312,20 @@ function AssignTasksModule() {
       setIsSaving(false);
     }
   };
+
+  const fetchShadowTasks = async () => {
+  try {
+
+    const response = await axios.get(
+      "http://localhost:5000/api/auth/shadow"
+    );
+
+    setShadowTasks(response.data.data);
+
+  } catch (error) {
+    console.log(error);
+  }
+};
 
   return (
     <section className="module-page">
