@@ -101,9 +101,11 @@ const getVerificationBadge = (document) => {
     color: "#d97706",
   };
 };
-
- const uploadedCount = Object.values(documents).filter(
-  (doc) => hasDocument(doc)
+const uploadedCount = Object.values(documents).filter(
+  (doc) =>
+    doc &&
+    doc.url &&
+    doc.status === "Verified"
 ).length;
 
   const handleUpload = async (event, documentId) => {
@@ -156,9 +158,14 @@ const getVerificationBadge = (document) => {
 
 
 
-  } catch (error) {
-    console.error("UPLOAD ERROR:", error);
-  }
+  }  catch (error) {
+  alert(
+    error.response?.data?.message ||
+    "Upload failed"
+  );
+
+  console.error("UPLOAD ERROR:", error);
+}
 };
 
 const handleDelete = async (documentId) => {
@@ -275,9 +282,9 @@ const handleDelete = async (documentId) => {
 
             <label className="document-upload-control">
               <span>
-                {hasDocument(documents[document.id])
-            ? "Replace file"
-              : "Choose file"}
+               {hasDocument(documents[document.id])
+               ? "Remove to Upload Again"
+               : "Choose file"}
               </span>
 
               <input

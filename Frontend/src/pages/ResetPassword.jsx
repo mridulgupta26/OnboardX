@@ -12,36 +12,67 @@ function ResetPassword() {
   const { token } = useParams();
   const navigate = useNavigate();
 
-  const handleResetPassword = async (e) => {
-    e.preventDefault();
+  const validatePassword = (value) => {
+  if (value.length < 8) {
+    return "Password must be at least 8 characters.";
+  }
 
-    if (password !== confirmPassword) {
-      setMessage("Passwords do not match");
-      return;
-    }
+  if (!/[A-Z]/.test(value)) {
+    return "Password must contain at least one uppercase letter.";
+  }
 
-    try {
-      await axios.post(
-        "http://localhost:5000/api/auth/reset-password",
-        {
-          token,
-          password,
-        }
-      );
+  if (!/[a-z]/.test(value)) {
+    return "Password must contain at least one lowercase letter.";
+  }
 
-      setMessage("Password updated successfully");
+  if (!/\d/.test(value)) {
+    return "Password must contain at least one number.";
+  }
 
-      setTimeout(() => {
-        navigate("/intern-login");
-      }, 2000);
+  if (!/[@$!%*?&]/.test(value)) {
+    return "Password must contain at least one special character.";
+  }
 
-    } catch (error) {
-      setMessage(
-        error.response?.data?.message ||
-        "Failed to reset password"
-      );
-    }
-  };
+  return "";
+};
+
+const handleResetPassword = async (e) => {
+  e.preventDefault();
+
+  const passwordError = validatePassword(password);
+
+  if (passwordError) {
+    setMessage(passwordError);
+    return;
+  }
+
+  if (password !== confirmPassword) {
+    setMessage("Passwords do not match.");
+    return;
+  }
+
+  try {
+    await axios.post(
+      "http://localhost:5000/api/auth/reset-password",
+      {
+        token,
+        password,
+      }
+    );
+
+    setMessage("Password updated successfully");
+
+    setTimeout(() => {
+      navigate("/intern-login");
+    }, 2000);
+
+  } catch (error) {
+    setMessage(
+      error.response?.data?.message ||
+      "Failed to reset password"
+    );
+  }
+};
 
   return (
     <div className="login-page auth-form-page">
@@ -67,7 +98,11 @@ function ResetPassword() {
                 type="password"
                 placeholder="Enter new password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+               onChange={(e) => {
+  const value = e.target.value;
+  setPassword(value);
+  setMessage(validatePassword(value));
+}}
               />
 
               <label>Confirm Password</label>
@@ -76,7 +111,10 @@ function ResetPassword() {
                 type="password"
                 placeholder="Confirm new password"
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                onChange={(e) => {
+  const value = e.target.value;
+  setConfirmPassword(value);
+}}
               />
 
               {message && (

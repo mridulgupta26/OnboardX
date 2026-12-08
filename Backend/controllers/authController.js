@@ -297,6 +297,8 @@ const uploadDocument = async (req, res) => {
   }
 };
 
+
+
 const verifyDocument = async (req, res) => {
   try {
     const { userId, documentType } = req.params;
@@ -345,6 +347,14 @@ const uploadProfilePic = async (req, res) => {
         message: "No file uploaded",
       });
     }
+
+    if (user.documents[documentType]?.url) {
+  return res.status(400).json({
+    message:
+      "This document is already uploaded. Remove it first before uploading again.",
+  });
+}
+
 
     user.profilePic = req.file.filename;
 
@@ -654,7 +664,43 @@ const updateDocumentStatus = async (req, res) => {
       });
     }
 
-    user.documents[documentType].status = status;
+  if (status === "Rejected") {
+  user.documents[documentType] = {
+    url: "",
+   status: "Rejected",
+    remark: "",
+  };
+
+  await transporter.sendMail({
+  from: process.env.EMAIL_USER,
+  to: user.email,
+  subject: "Document Re-upload Required - OnboardX",
+  html: `
+    <h2>Document Rejected</h2>
+
+    <p>Hello ${user.fullName},</p>
+
+    <p>Your <strong>${documentType.toUpperCase()}</strong> document has been reviewed and rejected.</p>
+
+    <p>Please log in to OnboardX and upload the document again.</p>
+
+    <p>
+      <a href="http://localhost:5173/intern-login">
+        Open OnboardX
+      </a>
+    </p>
+
+    <p>Regards,<br/>OnboardX Team</p>
+  `,
+});
+
+  user.notifications.push({
+    message: `${documentType} document was rejected. Please upload it again.`,
+  });
+
+} else {
+  user.documents[documentType].status = status;
+}
 
     await user.save();
 
